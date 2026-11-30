@@ -6,23 +6,30 @@ const bcrypt = require('bcryptjs');
 const app = require('../app');
 const db = require('../db');
 
-let base, server;
+let base, server, session;
 test.before(async () => {
   db.prepare('INSERT INTO auth_users (username, password_hash) VALUES (?, ?)').run(
     'tester', bcrypt.hashSync('test-password', 4).replace('$2b$', '$2y$'),
   );
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   base = `http://127.0.0.1:${server.address().port}`;
+  const login = await fetch(`${base}/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ username: 'tester', password: 'test-password', next: '/' }),
+    redirect: 'manual',
+  });
+  assert.equal(login.status, 303);
+  session = login.headers.get('set-cookie').split(';')[0];
 });
 test.after(() => server.close());
 
-const authHeader = (username, password) => `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
 const call = async (method, url, body) => {
   const res = await fetch(base + url, {
     method,
     headers: {
       'Content-Type': 'application/json',
-      Authorization: authHeader('tester', 'test-password'),
+      Cookie: session,
     },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -31,41 +38,48 @@ const call = async (method, url, body) => {
   return { status: res.status, json, text };
 };
 
-test('requires valid Basic auth for pages, static files, and APIs', async () => {
+test('uses an inline sign-in form and cookie auth without a browser challenge', async () => {
   const page = await fetch(base + '/', { redirect: 'manual' });
-  assert.equal(page.status, 401);
-  assert.match(page.headers.get('www-authenticate'), /^Basic realm="ToDoList"/);
+  assert.equal(page.status, 302);
+  assert.match(page.headers.get('location'), /^\/login\?next=/);
+  assert.equal(page.headers.get('www-authenticate'), null);
 
-  const asset = await fetch(base + '/app.js');
-  assert.equal(asset.status, 401);
+  const loginPage = await fetch(base + page.headers.get('location'));
+  assert.equal(loginPage.status, 200);
+  assert.match(await loginPage.text(), /<main class="login-card">/);
+  assert.equal((await fetch(base + '/style.css')).status, 200);
 
-  const unknownUser = await fetch(base + '/api/notifications', {
-    headers: { Authorization: authHeader('unknown', 'test-password') },
-  });
-  assert.equal(unknownUser.status, 401);
+  const unauthorizedApi = await fetch(base + '/api/notifications');
+  assert.equal(unauthorizedApi.status, 401);
+  assert.deepEqual(await unauthorizedApi.json(), { error: 'Authentication required' });
 
-  const wrongPassword = await fetch(base + '/api/notifications', {
-    headers: { Authorization: authHeader('tester', 'wrong-password') },
+  const wrongPassword = await fetch(base + '/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ username: 'tester', password: 'wrong-password', next: '/' }),
   });
   assert.equal(wrongPassword.status, 401);
-
-  const malformedJson = await fetch(base + '/api/tasks', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: '{',
-  });
-  assert.equal(malformedJson.status, 401);
+  assert.match(await wrongPassword.text(), /Incorrect username or password/);
 
   const authenticated = await fetch(base + '/api/notifications', {
-    headers: { Authorization: authHeader('tester', 'test-password') },
+    headers: { Cookie: session },
   });
   assert.equal(authenticated.status, 200);
+
+  const logout = await fetch(base + '/logout', {
+    method: 'POST',
+    headers: { Cookie: session },
+    redirect: 'manual',
+  });
+  assert.equal(logout.status, 303);
+  const loggedOut = await fetch(base + '/api/notifications', { headers: { Cookie: logout.headers.get('set-cookie').split(';')[0] } });
+  assert.equal(loggedOut.status, 401);
 });
 
 test('home redirects to a list and renders', async () => {
   const res = await fetch(base + '/', {
     redirect: 'manual',
-    headers: { Authorization: authHeader('tester', 'test-password') },
+    headers: { Cookie: session },
   });
   assert.equal(res.status, 302);
   const page = await call('GET', res.headers.get('location'));

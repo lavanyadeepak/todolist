@@ -73,6 +73,10 @@
     try {
       const res = await request;
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        const next = location.pathname + location.search + location.hash;
+        location.assign(`/login?next=${encodeURIComponent(next)}`);
+      }
       if (!res.ok) throw new Error(data.error || res.statusText);
       return data;
     } finally {

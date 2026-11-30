@@ -1,5 +1,6 @@
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('./db');
@@ -8,6 +9,8 @@ const { createBackup } = require('./backup');
 const { HttpError, UNITS, RECUR } = require('./fields');
 
 const app = express();
+const sessionLifetime = 7 * 24 * 60 * 60;
+const sessionCookie = 'todolist_session';
 
 // Keep local development convenient without exposing these values to the browser.
 // Existing process variables always win over values in .env.
@@ -19,44 +22,84 @@ if (fs.existsSync(envFile)) {
     process.env[match[1]] = match[2].replace(/^(['"])(.*)\1$/, '$2');
   }
 }
+const sessionSecret = process.env.AUTH_SECRET
+  ? Buffer.from(process.env.AUTH_SECRET)
+  : crypto.randomBytes(32);
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 
-app.use(async (req, res, next) => {
-  const authorization = req.get('authorization') || '';
-  const match = authorization.match(/^Basic ([A-Za-z0-9+/]+={0,2})$/);
-  if (match && match[1].length % 4 === 0) {
-    const decoded = Buffer.from(match[1], 'base64').toString('utf8');
-    const separator = decoded.indexOf(':');
-    if (separator > 0) {
-      const username = decoded.slice(0, separator);
-      const password = decoded.slice(separator + 1);
-      const user = db.prepare('SELECT password_hash FROM auth_users WHERE username = ?').get(username);
-      if (user && await bcrypt.compare(password, user.password_hash)) return next();
-    }
+const safeNext = (value) => (typeof value === 'string' && value.startsWith('/') && !value.startsWith('//')
+  ? value
+  : '/');
+const signSession = (username) => {
+  const payload = Buffer.from(JSON.stringify({
+    username,
+    expires: Math.floor(Date.now() / 1000) + sessionLifetime,
+  })).toString('base64url');
+  const signature = crypto.createHmac('sha256', sessionSecret).update(payload).digest('base64url');
+  return `${payload}.${signature}`;
+};
+const readSession = (req) => {
+  const value = (req.get('cookie') || '').split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${sessionCookie}=`))
+    ?.slice(sessionCookie.length + 1);
+  if (!value) return null;
+
+  const [payload, signature] = value.split('.');
+  if (!payload || !signature) return null;
+  const expected = crypto.createHmac('sha256', sessionSecret).update(payload).digest();
+  let actual;
+  try { actual = Buffer.from(signature, 'base64url'); } catch { return null; }
+  if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
+
+  try {
+    const session = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    return typeof session.username === 'string' && Number.isInteger(session.expires)
+      && session.expires > Math.floor(Date.now() / 1000)
+      ? session.username
+      : null;
+  } catch {
+    return null;
   }
+};
+const setSessionCookie = (res, token) => {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.set('Set-Cookie', `${sessionCookie}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${sessionLifetime}${secure}`);
+};
 
-const messages = [
-  'Halt! Who goes there? Prove your worth before viewing the backlog.',
-  '401 Unauthorized. The to-do list refuses to confess its secrets to strangers.',
-  'Credentials required. Otherwise, all your pending tasks remain Schrödinger’s tasks.'
-];
-const msg = messages[Math.floor(Math.random() * messages.length)];
+app.get('/login', (req, res) => {
+  res.render('login', { next: safeNext(req.query.next), error: '' });
+});
+app.post('/login', express.urlencoded({ extended: false, limit: '10kb' }), async (req, res) => {
+  const username = typeof req.body.username === 'string' ? req.body.username : '';
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
+  const user = db.prepare('SELECT password_hash FROM auth_users WHERE username = ?').get(username);
+  if (!user || !await bcrypt.compare(password, user.password_hash)) {
+    return res.status(401).render('login', {
+      next: safeNext(req.body.next),
+      error: 'Incorrect username or password.',
+    });
+  }
+  setSessionCookie(res, signSession(username));
+  res.redirect(303, safeNext(req.body.next));
+});
 
-res.set('WWW-Authenticate', 'Basic realm="ToDoList", charset="UTF-8"');
-res.status(401).type('html').send(`
-  <body style="font-family: system-ui, sans-serif; display: grid; place-items: center; height: 90vh; color: #333;">
-    <div style="text-align: center;">
-      <h2>🔒 401 Unauthorized</h2>
-      <p>${msg}</p>
-      <button onclick="location.reload()">Try Again</button>
-    </div>
-  </body>
-`);
+app.use((req, res, next) => {
+  if (req.path === '/style.css') return next();
+  const username = readSession(req);
+  if (username && db.prepare('SELECT 1 FROM auth_users WHERE username = ?').get(username)) return next();
+  if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'Authentication required' });
+  res.redirect(`/login?next=${encodeURIComponent(req.originalUrl)}`);
 });
 
 app.use(express.json({ limit: '1mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
+app.post('/logout', (req, res) => {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.set('Set-Cookie', `${sessionCookie}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`);
+  res.redirect(303, '/login');
+});
 
 const idParam = (v) => {
   const n = Number(v);
