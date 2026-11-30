@@ -37,6 +37,7 @@ use HTTPS (typically via a reverse proxy) before setting `HOST` to a non-local a
   category, tags, colour, flag, lock, start/due/done dates, time estimate/spent (+units), cost,
   dependencies, file link, external id, version, icon, recurrence (daily/weekly/monthly/yearly; reuse or spawn copy)
 - Filters (show, text, status, category, tag, allocated to), column sorting, JSON export
+- Quick Notes with a global scratchpad, per-list notes, automatic saving, and line-to-task promotion
 - Keyboard: Insert / Ctrl+Insert, Delete, F2, arrows, Alt+arrows
 
 ## Not yet (vs the original)

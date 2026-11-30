@@ -85,6 +85,38 @@ test('home redirects to a list and renders', async () => {
   const page = await call('GET', res.headers.get('location'));
   assert.equal(page.status, 200);
   assert.match(page.text, /ToDoList Web/);
+  assert.match(page.text, /id="quick-notes-toggle"/);
+  assert.match(page.text, /id="quick-notes-expand"/);
+  assert.match(page.text, /id="quick-notes-list"/);
+});
+
+test('quick notes support multiple global and per-list entries', async () => {
+  const list = (await call('POST', '/api/lists', { name: 'Notes list' })).json;
+  const global = (await call('POST', '/api/notes', {
+    list_id: 1, scope: 'global', content: 'Shared thought\nSecond line',
+  }));
+  const listNote = (await call('POST', '/api/notes', {
+    list_id: list.id, scope: 'list', content: 'List-only thought',
+  }));
+  assert.equal(global.status, 201);
+  assert.equal(listNote.status, 201);
+  const currentNotes = (await call('GET', `/api/notes?list_id=${list.id}`)).json.notes;
+  assert.deepEqual(currentNotes.map((note) => note.content), ['Shared thought\nSecond line', 'List-only thought']);
+  assert.equal((await call('GET', '/api/notes?list_id=1')).json.notes.length, 1);
+  assert.equal((await call('GET', '/api/notes?list_id=999')).status, 404);
+  assert.equal((await call('PATCH', `/api/notes/${listNote.json.id}`, {
+    list_id: list.id, content: 3,
+  })).status, 400);
+  assert.equal((await call('PATCH', `/api/notes/${listNote.json.id}`, {
+    list_id: 1, content: 'Not visible here',
+  })).status, 404);
+  const globalized = await call('PATCH', `/api/notes/${listNote.json.id}`, {
+    list_id: list.id, scope: 'global',
+  });
+  assert.equal(globalized.json.scope, 'global');
+  assert.equal((await call('GET', '/api/notes?list_id=1')).json.notes.length, 2);
+  assert.equal((await call('DELETE', `/api/notes/${globalized.json.id}`, { list_id: 1 })).status, 200);
+  assert.equal((await call('DELETE', `/api/lists/${list.id}`)).status, 200);
 });
 
 test('create, nest, reorder, update, done, delete', async () => {

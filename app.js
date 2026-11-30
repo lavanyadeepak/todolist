@@ -150,6 +150,22 @@ app.post('/api/lists', (req, res) => res.status(201).json(T.createList(req.body.
 app.patch('/api/lists/:id', (req, res) => res.json(T.renameList(idParam(req.params.id), req.body.name)));
 app.delete('/api/lists/:id', (req, res) => { T.deleteList(idParam(req.params.id)); res.json({ ok: true }); });
 app.get('/api/notifications', (req, res) => res.json(T.notificationAgenda()));
+app.get('/api/notes', (req, res) => {
+  res.json({ notes: T.getQuickNotes(idParam(req.query.list_id)) });
+});
+app.post('/api/notes', (req, res) => {
+  const body = req.body || {};
+  const listId = idParam(body.list_id);
+  res.status(201).json(T.createQuickNote(listId, str(body.scope), body.content));
+});
+app.patch('/api/notes/:id', (req, res) => {
+  const body = req.body || {};
+  res.json(T.updateQuickNote(idParam(req.params.id), idParam(body.list_id), body));
+});
+app.delete('/api/notes/:id', (req, res) => {
+  T.deleteQuickNote(idParam(req.params.id), idParam((req.body || {}).list_id));
+  res.json({ ok: true });
+});
 app.post('/api/notifications/email', async (req, res, next) => {
   try {
     const { MAILGUN_API_KEY, FROM, TO } = process.env;

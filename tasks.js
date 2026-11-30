@@ -55,10 +55,66 @@ function renameList(id, name) {
   db.prepare('UPDATE lists SET name = ? WHERE id = ?').run(String(name || '').trim().slice(0, 200), id);
   return getList(id);
 }
-function deleteList(id) {
+const deleteList = db.transaction((id) => {
   getList(id);
   if (db.prepare('SELECT COUNT(*) c FROM lists').get().c <= 1) throw new HttpError(400, 'Cannot delete the last list');
   db.prepare('DELETE FROM lists WHERE id = ?').run(id);
+});
+
+const validateNoteScope = (scope) => {
+  if (scope !== 'global' && scope !== 'list') throw new HttpError(400, 'Scope must be global or list');
+  return scope;
+};
+const validateNoteContent = (content) => {
+  if (typeof content !== 'string' || content.length > 100000) {
+    throw new HttpError(400, 'Note content must be a string of 100,000 characters or fewer');
+  }
+  return content;
+};
+function getQuickNotes(listId) {
+  getList(listId);
+  return db.prepare(`
+    SELECT id, scope, list_id, content, created_at, updated_at
+    FROM quick_notes_items
+    WHERE scope = 'global' OR list_id = ?
+    ORDER BY CASE scope WHEN 'global' THEN 0 ELSE 1 END, id DESC
+  `).all(listId);
+}
+function getQuickNote(id, listId) {
+  getList(listId);
+  const note = db.prepare('SELECT * FROM quick_notes_items WHERE id = ?').get(id);
+  if (!note || (note.scope === 'list' && note.list_id !== listId)) throw new HttpError(404, 'Note not found');
+  return note;
+}
+function createQuickNote(listId, scope, content = '') {
+  getList(listId);
+  scope = validateNoteScope(scope);
+  content = validateNoteContent(content);
+  const stamp = nowStamp();
+  const result = db.prepare(`
+    INSERT INTO quick_notes_items (scope, list_id, content, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(scope, scope === 'list' ? listId : null, content, stamp, stamp);
+  return getQuickNote(result.lastInsertRowid, listId);
+}
+function updateQuickNote(id, listId, patch) {
+  const note = getQuickNote(id, listId);
+  const allowed = new Set(['scope', 'content', 'list_id']);
+  for (const key of Object.keys(patch)) {
+    if (!allowed.has(key)) throw new HttpError(400, `Unknown field: ${key}`);
+  }
+  const scope = patch.scope === undefined ? note.scope : validateNoteScope(patch.scope);
+  const content = patch.content === undefined ? note.content : validateNoteContent(patch.content);
+  db.prepare(`
+    UPDATE quick_notes_items
+    SET scope = ?, list_id = ?, content = ?, updated_at = ?
+    WHERE id = ?
+  `).run(scope, scope === 'list' ? listId : null, content, nowStamp(), id);
+  return getQuickNote(id, listId);
+}
+function deleteQuickNote(id, listId) {
+  getQuickNote(id, listId);
+  db.prepare('DELETE FROM quick_notes_items WHERE id = ?').run(id);
 }
 
 /* ---------- tasks: create / update / delete ---------- */
@@ -317,5 +373,6 @@ function notificationAgenda() {
 
 module.exports = {
   today, getList, getTask, createList, renameList, deleteList,
+  getQuickNotes, getQuickNote, createQuickNote, updateQuickNote, deleteQuickNote,
   createTask, updateTask, deleteTask, moveTask, buildTree, exportList, notificationAgenda,
 };

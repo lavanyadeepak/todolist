@@ -39,8 +39,29 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .projectbar { display: flex; gap: 10px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .projectbar input { flex: 1; font-size: 14px; font-weight: 600; }
 
-.split { flex: 1; display: flex; min-height: 0; }
+.split { position: relative; flex: 1; display: flex; min-height: 0; }
 .tasks { flex: 1 1 auto; overflow: auto; min-width: 0; }
+.quick-notes { flex: 0 0 0; width: 0; min-width: 0; overflow: hidden; opacity: 0;
+  border-left: 0 solid var(--line); padding: 8px 0; background: var(--bar2);
+  transition: flex-basis .2s ease, opacity .2s ease, padding .2s ease, border-width .2s ease; }
+.quick-notes.open { display: flex; flex: 0 0 320px; flex-direction: column; width: 320px;
+  opacity: 1; padding: 8px; border-left-width: 1px; }
+.quick-notes.expanded { position: absolute; inset: 0; z-index: 5; flex: 1 1 auto; width: auto;
+  opacity: 1; padding: 12px; border: 1px solid var(--line); overflow: hidden; }
+.quick-notes-header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.quick-notes-header h2 { margin: 0; font-size: 15px; }
+.quick-notes-list { display: grid; grid-auto-rows: min-content; gap: 8px; flex: 1 1 auto;
+  min-height: 0; overflow-y: auto; margin-top: 8px; align-content: start; }
+.quick-notes.expanded .quick-notes-list { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.quick-note { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 7px;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
+.quick-note-header, .quick-note-actions, .quick-notes-footer { display: flex; align-items: center; gap: 6px; }
+.quick-note-header { justify-content: space-between; }
+.quick-note-header .meta { margin: 0 auto 0 0; }
+.quick-note textarea { display: block; width: 100%; min-height: 110px; height: 130px; resize: vertical; }
+.quick-note-actions { justify-content: flex-end; }
+.quick-notes-footer { justify-content: space-between; padding-top: 8px; }
+.quick-notes-empty { color: var(--muted); margin: 8px 0; }
 .panel { flex: 0 0 340px; overflow: auto; border-left: 1px solid var(--line); padding: 8px; background: var(--bar2); }
 .panel[hidden] { display: none; }
 .panel textarea { width: 100%; resize: vertical; font-family: inherit; }
@@ -116,6 +137,9 @@ dialog::backdrop { background: rgb(0 0 0 / 35%); }
 
 @media (max-width: 860px) {
   .split { flex-direction: column; }
+  .quick-notes { flex: 0 0 0; width: auto; }
+  .quick-notes.open { flex: 0 0 280px; width: auto; border-left: 0; border-top: 1px solid var(--line); }
+  .quick-notes.expanded { position: absolute; inset: 0; flex: 1 1 auto; width: auto; border: 1px solid var(--line); }
   .panel { flex: 0 0 auto; border-left: 0; border-top: 1px solid var(--line); max-height: 55vh; }
   .attrs label { grid-template-columns: 1fr; }
 }

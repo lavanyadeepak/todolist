@@ -219,8 +219,8 @@
   }
 
   /* ---------- toolbar actions ---------- */
-  const createTask = guard(async (kind) => {
-    const body = { list_id: listId, title: 'New task' };
+  const createTask = guard(async (kind, title = 'New task') => {
+    const body = { list_id: listId, title };
     if (kind === 'sub' && selected) { body.parent_id = selected; collapsed.delete(selected); saveCollapsed(); }
     else if (selected) body.after_id = selected;
     const t = await api('POST', '/api/tasks', body);
@@ -277,6 +277,263 @@
     $('#list-name').value = l.name || '';
     const opt = $(`#list-switch option[value="${listId}"]`);
     if (opt) opt.textContent = l.name || '(untitled)';
+  });
+
+  /* ---------- quick notes ---------- */
+  const notesPanel = $('#quick-notes');
+  const notesToggle = $('#quick-notes-toggle');
+  const notesList = $('#quick-notes-list');
+  const notesStatus = $('#quick-notes-status');
+  const notesExpand = $('#quick-notes-expand');
+  const notesSaved = new Map();
+  const noteTimers = new Map();
+  const noteWrites = new Map();
+  let quickNotes = [];
+  let notesLoaded = false;
+  let noteLoadId = 0;
+  const noteById = (id) => quickNotes.find((note) => note.id === Number(id));
+
+  function selectedNoteLine(textarea) {
+    const value = textarea.value;
+    const start = textarea.selectionStart;
+    const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+    const lineEnd = value.indexOf('\n', start);
+    return value.slice(lineStart, lineEnd < 0 ? value.length : lineEnd).trim();
+  }
+  function updatePromoteButton(textarea) {
+    const card = textarea.closest('[data-note-id]');
+    $('[data-note-promote]', card).disabled = !selectedNoteLine(textarea);
+  }
+  function renderQuickNotes(focusId = null) {
+    notesList.replaceChildren();
+    if (!quickNotes.length) {
+      const empty = document.createElement('p');
+      empty.className = 'quick-notes-empty';
+      empty.textContent = 'No notes yet. Add one below.';
+      notesList.append(empty);
+      return;
+    }
+
+    quickNotes.forEach((note) => {
+      const card = document.createElement('article');
+      card.className = 'quick-note';
+      card.dataset.noteId = note.id;
+
+      const header = document.createElement('header');
+      header.className = 'quick-note-header';
+      const scope = document.createElement('button');
+      scope.type = 'button';
+      scope.className = 'small';
+      scope.dataset.noteScope = '';
+      scope.textContent = note.scope === 'global' ? '🌐 Global' : '📋 This list';
+      scope.setAttribute('aria-label', `Change note scope from ${note.scope === 'global' ? 'global' : 'this list'}`);
+      const status = document.createElement('span');
+      status.className = 'meta';
+      status.dataset.noteStatus = '';
+      status.setAttribute('role', 'status');
+      status.textContent = notesSaved.get(note.id) === note.content ? 'Saved' : '';
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'small';
+      remove.dataset.noteDelete = '';
+      remove.textContent = '×';
+      remove.setAttribute('aria-label', 'Delete note');
+      header.append(scope, status, remove);
+
+      const textarea = document.createElement('textarea');
+      textarea.dataset.noteContent = '';
+      textarea.setAttribute('aria-label', `${note.scope === 'global' ? 'Global' : 'This list'} note`);
+      textarea.placeholder = 'Write a note…';
+      textarea.rows = 5;
+      textarea.value = note.content;
+
+      const actions = document.createElement('footer');
+      actions.className = 'quick-note-actions';
+      const promote = document.createElement('button');
+      promote.type = 'button';
+      promote.dataset.notePromote = '';
+      promote.textContent = '＋ Task';
+      promote.disabled = !selectedNoteLine(textarea);
+      actions.append(promote);
+
+      card.append(header, textarea, actions);
+      notesList.append(card);
+      if (note.id === focusId) {
+        card.scrollIntoView({ block: 'nearest' });
+        textarea.focus({ preventScroll: true });
+      }
+    });
+  }
+
+  function queueNoteWrite(note, patch) {
+    const previous = noteWrites.get(note.id) || Promise.resolve();
+    const request = previous.catch(() => {}).then(() => api('PATCH', `/api/notes/${note.id}`, {
+      list_id: listId,
+      ...patch,
+    }));
+    noteWrites.set(note.id, request.catch(() => {}));
+    return request;
+  }
+
+  function saveQuickNote(note) {
+    const content = note.content;
+    if (notesSaved.get(note.id) === content) return;
+    const card = $(`[data-note-id="${note.id}"]`, notesList);
+    const status = $('[data-note-status]', card);
+    status.textContent = 'Saving…';
+    queueNoteWrite(note, { content }).then((updated) => {
+      notesSaved.set(note.id, content);
+      note.updated_at = updated.updated_at;
+      if (note.content === content) status.textContent = 'Saved';
+    }).catch((error) => {
+      status.textContent = 'Save failed';
+      toast(error.message);
+    });
+  }
+
+  function scheduleQuickNoteSave(note) {
+    clearTimeout(noteTimers.get(note.id));
+    const card = $(`[data-note-id="${note.id}"]`, notesList);
+    $('[data-note-status]', card).textContent = 'Unsaved';
+    noteTimers.set(note.id, setTimeout(() => {
+      noteTimers.delete(note.id);
+      saveQuickNote(note);
+    }, 500));
+  }
+
+  async function loadQuickNotes() {
+    const requestId = ++noteLoadId;
+    notesStatus.textContent = 'Loading…';
+    const addButtons = $$('#quick-notes-add-list, #quick-notes-add-global');
+    addButtons.forEach((button) => { button.disabled = true; });
+    try {
+      const result = await api('GET', `/api/notes?list_id=${listId}`);
+      if (requestId !== noteLoadId) return;
+      quickNotes = result.notes;
+      quickNotes.forEach((note) => notesSaved.set(note.id, note.content));
+      notesLoaded = true;
+      notesStatus.textContent = '';
+      renderQuickNotes();
+    } catch (error) {
+      if (requestId !== noteLoadId) return;
+      notesStatus.textContent = 'Load failed';
+      toast(error.message);
+    } finally {
+      if (requestId === noteLoadId) addButtons.forEach((button) => { button.disabled = false; });
+    }
+  }
+
+  async function addQuickNote(scope) {
+    const buttons = $$('#quick-notes-add-list, #quick-notes-add-global');
+    buttons.forEach((button) => { button.disabled = true; });
+    try {
+      const note = await api('POST', '/api/notes', { list_id: listId, scope, content: '' });
+      quickNotes.push(note);
+      notesSaved.set(note.id, '');
+      notesLoaded = true;
+      renderQuickNotes(note.id);
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      buttons.forEach((button) => { button.disabled = false; });
+    }
+  }
+
+  notesToggle.addEventListener('click', () => {
+    const isOpen = notesToggle.getAttribute('aria-expanded') === 'true';
+    notesToggle.setAttribute('aria-expanded', String(!isOpen));
+    notesPanel.classList.toggle('open', !isOpen);
+    notesPanel.classList.remove('expanded');
+    notesExpand.setAttribute('aria-expanded', 'false');
+    notesExpand.setAttribute('aria-label', 'Expand notes grid');
+    notesExpand.title = 'Expand notes grid';
+    notesExpand.textContent = '⋯';
+    notesPanel.setAttribute('aria-hidden', String(isOpen));
+    notesPanel.inert = isOpen;
+    if (!isOpen && !notesLoaded) loadQuickNotes();
+  });
+  notesExpand.addEventListener('click', () => {
+    const expanded = notesPanel.classList.toggle('expanded');
+    notesExpand.setAttribute('aria-expanded', String(expanded));
+    notesExpand.setAttribute('aria-label', expanded ? 'Close expanded notes grid' : 'Expand notes grid');
+    notesExpand.title = expanded ? 'Close expanded notes grid' : 'Expand notes grid';
+    notesExpand.textContent = expanded ? '×' : '⋯';
+  });
+
+  $('#quick-notes-add-list').addEventListener('click', () => addQuickNote('list'));
+  $('#quick-notes-add-global').addEventListener('click', () => addQuickNote('global'));
+
+  notesList.addEventListener('input', (event) => {
+    const textarea = event.target.closest('[data-note-content]');
+    if (!textarea) return;
+    const note = noteById(textarea.closest('[data-note-id]').dataset.noteId);
+    note.content = textarea.value;
+    updatePromoteButton(textarea);
+    scheduleQuickNoteSave(note);
+  });
+  ['click', 'keyup', 'select', 'mouseup'].forEach((eventName) => {
+    notesList.addEventListener(eventName, (event) => {
+      const textarea = event.target.closest('[data-note-content]');
+      if (textarea) updatePromoteButton(textarea);
+    });
+  });
+
+  notesList.addEventListener('click', async (event) => {
+    const card = event.target.closest('[data-note-id]');
+    if (!card) return;
+    const note = noteById(card.dataset.noteId);
+
+    if (event.target.closest('[data-note-scope]')) {
+      const button = event.target.closest('[data-note-scope]');
+      const oldScope = note.scope;
+      const scope = oldScope === 'global' ? 'list' : 'global';
+      button.disabled = true;
+      note.scope = scope;
+      button.textContent = scope === 'global' ? '🌐 Global' : '📋 This list';
+      button.setAttribute('aria-label', `Change note scope from ${scope === 'global' ? 'global' : 'this list'}`);
+      card.querySelector('[data-note-content]').setAttribute('aria-label', `${scope === 'global' ? 'Global' : 'This list'} note`);
+      const status = $('[data-note-status]', card);
+      status.textContent = 'Saving…';
+      try {
+        const updated = await queueNoteWrite(note, { scope });
+        note.updated_at = updated.updated_at;
+        status.textContent = notesSaved.get(note.id) === note.content ? 'Saved' : 'Unsaved';
+      } catch (error) {
+        note.scope = oldScope;
+        button.textContent = oldScope === 'global' ? '🌐 Global' : '📋 This list';
+        button.setAttribute('aria-label', `Change note scope from ${oldScope === 'global' ? 'global' : 'this list'}`);
+        card.querySelector('[data-note-content]').setAttribute('aria-label', `${oldScope === 'global' ? 'Global' : 'This list'} note`);
+        status.textContent = 'Save failed';
+        toast(error.message);
+      } finally {
+        button.disabled = false;
+      }
+      return;
+    }
+
+    if (event.target.closest('[data-note-delete]')) {
+      if (!confirm('Delete this note?')) return;
+      card.querySelectorAll('button, textarea').forEach((control) => { control.disabled = true; });
+      clearTimeout(noteTimers.get(note.id));
+      try {
+        await noteWrites.get(note.id);
+        await api('DELETE', `/api/notes/${note.id}`, { list_id: listId });
+        quickNotes = quickNotes.filter((item) => item.id !== note.id);
+        notesSaved.delete(note.id);
+        noteWrites.delete(note.id);
+        noteTimers.delete(note.id);
+        renderQuickNotes();
+      } catch (error) {
+        card.querySelectorAll('button, textarea').forEach((control) => { control.disabled = false; });
+        toast(error.message);
+      }
+      return;
+    }
+
+    if (!event.target.closest('[data-note-promote]')) return;
+    const title = selectedNoteLine($('[data-note-content]', card));
+    if (!title) return;
+    createTask('task', title);
   });
 
   const actions = {

@@ -37,6 +37,7 @@
   <button data-act="collapse">Collapse all</button>
   <span class="sep"></span>
   <a class="btn" href="/lists/<%= list.id %>/export.json" title="Download as JSON">⇩ Export</a>
+  <button id="quick-notes-toggle" type="button" aria-expanded="false" aria-controls="quick-notes">📝 Quick Notes</button>
   <span class="grow"></span>
   <form action="/logout" method="post"><button type="submit">Sign out</button></form>
   <button id="notifications-button" class="notification-button" type="button" title="Open task notifications" aria-label="Open task notifications">🔔 <span id="notifications-count" hidden>0</span></button>
@@ -98,7 +99,18 @@
       <p class="empty" id="empty"><%= total ? 'No tasks match the current filter.' : 'No tasks yet. Press “＋ Task” or the Insert key.' %></p>
     <% } %>
   </section>
-
+  <aside class="quick-notes" id="quick-notes" aria-label="Quick Notes" aria-hidden="true" inert>
+    <header class="quick-notes-header">
+      <h2>Quick Notes</h2>
+      <span class="meta" id="quick-notes-status" role="status" aria-live="polite"></span>
+      <button id="quick-notes-expand" type="button" aria-expanded="false" aria-label="Expand notes grid" title="Expand notes grid">⋯</button>
+    </header>
+    <div class="quick-notes-list" id="quick-notes-list" aria-live="polite"></div>
+    <footer class="quick-notes-footer">
+      <button id="quick-notes-add-list" type="button">＋ This list</button>
+      <button id="quick-notes-add-global" type="button">＋ Global</button>
+    </footer>
+  </aside>
   <aside class="panel" aria-label="Task details" id="panel" hidden>
     <label class="comments-label" for="f-comments">Comments</label>
     <textarea id="f-comments" data-field="comments" rows="10" placeholder="Notes for this task"></textarea>

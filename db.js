@@ -72,6 +72,43 @@ CREATE TABLE IF NOT EXISTS auth_users (
   username     TEXT PRIMARY KEY NOT NULL,
   password_hash TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS quick_notes_items (
+  id          INTEGER PRIMARY KEY,
+  scope       TEXT NOT NULL CHECK (scope IN ('global', 'list')),
+  list_id     INTEGER REFERENCES lists(id) ON DELETE CASCADE,
+  content     TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL,
+  CHECK ((scope = 'global' AND list_id IS NULL) OR (scope = 'list' AND list_id IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_quick_notes_scope_list ON quick_notes_items(scope, list_id, id);
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  name TEXT PRIMARY KEY NOT NULL
+);
 `);
+
+const legacyQuickNotes = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'quick_notes'").get();
+const notesMigration = 'quick-notes-to-items';
+if (legacyQuickNotes && !db.prepare('SELECT 1 FROM schema_migrations WHERE name = ?').get(notesMigration)) {
+  const migrate = db.transaction(() => {
+    const insert = db.prepare(`
+      INSERT INTO quick_notes_items (scope, list_id, content, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+    for (const note of db.prepare('SELECT note_key, content, updated_at FROM quick_notes').all()) {
+      if (note.note_key === 'global') {
+        insert.run('global', null, note.content, note.updated_at, note.updated_at);
+        continue;
+      }
+      const match = note.note_key.match(/^list:(\d+)$/);
+      if (match && db.prepare('SELECT 1 FROM lists WHERE id = ?').get(Number(match[1]))) {
+        insert.run('list', Number(match[1]), note.content, note.updated_at, note.updated_at);
+      }
+    }
+    db.prepare('INSERT INTO schema_migrations (name) VALUES (?)').run(notesMigration);
+  });
+  migrate();
+}
 
 module.exports = db;
