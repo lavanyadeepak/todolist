@@ -26,25 +26,29 @@
   };
   const notificationDate = (date) => date ? date.split('-').reverse().join('-') : '';
   function renderNotifications(data) {
-    const total = Object.values(data.counts).reduce((sum, n) => sum + n, 0);
+    const scope = $('#notifications-list-filter').value;
+    const agenda = Object.fromEntries(Object.entries(data.agenda).map(([key, items]) => [
+      key, scope === 'active' ? items.filter((task) => task.list_id === listId) : items,
+    ]));
+    const total = Object.values(agenda).reduce((sum, items) => sum + items.length, 0);
     const badge = $('#notifications-count');
     badge.textContent = total;
     badge.hidden = total === 0;
-    $('#notifications-date').textContent = `Incomplete dated tasks across all lists · ${notificationDate(data.date)}`;
+    $('#notifications-date').textContent = `Incomplete dated tasks ${scope === 'active' ? 'in the active list' : 'across all lists'} · ${notificationDate(data.date)}`;
     const content = $('#notifications-content');
     content.replaceChildren();
     for (const [key, label] of Object.entries(notificationLabels)) {
       const section = document.createElement('section');
       section.className = 'notification-section';
       const heading = document.createElement('h3');
-      heading.textContent = `${label} (${data.agenda[key].length})`;
+      heading.textContent = `${label} (${agenda[key].length})`;
       section.append(heading);
-      if (!data.agenda[key].length) {
+      if (!agenda[key].length) {
         const empty = document.createElement('p');
         empty.className = 'meta'; empty.textContent = 'None'; section.append(empty);
       } else {
         const list = document.createElement('ul');
-        data.agenda[key].forEach((task) => {
+        agenda[key].forEach((task) => {
           const item = document.createElement('li');
           const link = document.createElement('a');
           link.href = `/lists/${task.list_id}#t${task.id}`;
@@ -61,6 +65,18 @@
     const data = await api('GET', '/api/notifications');
     renderNotifications(data);
   }
+
+  $('#notifications-list-filter').addEventListener('change', async () => {
+    try { await loadNotifications(); } catch (e) { toast(e.message); }
+  });
+
+  $('#notifications-content').addEventListener('click', (event) => {
+    const link = event.target.closest('a[href^="/lists/"]');
+    if (!link) return;
+    event.preventDefault();
+    $('#notifications-dialog').close();
+    location.href = link.href;
+  });
 
   const pendingWrites = new Set();
   async function api(method, url, body) {
@@ -612,5 +628,13 @@
   applyCollapse();
   loadNotifications().catch(() => {});
   const m = location.hash.match(/^#t(\d+)$/);
-  select(m ? Number(m[1]) : null);
+  if (m) {
+    let id = Number(m[1]);
+    while (tasks[id]?.parent_id) {
+      collapsed.delete(id = tasks[id].parent_id);
+    }
+    saveCollapsed();
+    applyCollapse();
+    select(Number(m[1]));
+  } else select(null);
 })();

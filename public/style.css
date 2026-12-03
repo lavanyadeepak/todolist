@@ -117,8 +117,9 @@ dialog::backdrop { background: rgb(0 0 0 / 35%); }
 .notification-header { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--bar); border-bottom: 1px solid var(--line); }
 .notification-header h2 { margin: 0; font-size: 16px; }
 .notification-header button { padding: 0 7px; font-size: 20px; line-height: 1; }
-#notifications-date, #notifications-content, .notification-actions { margin-left: 14px; margin-right: 14px; }
+#notifications-date, #notifications-content, .notification-actions, .notification-filter { margin-left: 14px; margin-right: 14px; }
 #notifications-date { margin-top: 10px; }
+.notification-filter { display: block; margin-bottom: 10px; }
 .notification-section { border-top: 1px solid var(--line); padding: 8px 0; }
 .notification-section h3 { margin: 0 0 4px; font-size: 14px; }
 .notification-section ul { margin: 0; padding-left: 20px; }

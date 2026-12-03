@@ -348,13 +348,15 @@ function notificationAgenda() {
   const todayDate = today();
   const tomorrowDate = advance(todayDate, 'daily', 1);
   const nextSevenDate = advance(todayDate, 'daily', 7);
+  const upcomingEndDate = advance(todayDate, 'daily', 90);
   const rows = db.prepare(`
     SELECT t.id, t.list_id, l.name AS list_name, t.title, t.priority,
            t.due_date, t.start_date, t.due_date AS agenda_date
     FROM tasks t
     JOIN lists l ON l.id = t.list_id
     WHERE t.done_date IS NULL AND t.due_date IS NOT NULL AND t.due_date <> ''
-    ORDER BY agenda_date, t.priority DESC, t.id`).all();
+      AND t.due_date <= ?
+    ORDER BY agenda_date, t.priority DESC, t.id`).all(upcomingEndDate);
 
   const agenda = { overdue: [], today: [], tomorrow: [], next7: [], upcoming: [] };
   for (const task of rows) {
