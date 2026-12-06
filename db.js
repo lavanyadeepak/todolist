@@ -73,6 +73,13 @@ CREATE TABLE IF NOT EXISTS auth_users (
   password_hash TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS google_drive_tokens (
+  username      TEXT PRIMARY KEY NOT NULL REFERENCES auth_users(username) ON DELETE CASCADE,
+  refresh_token TEXT NOT NULL,
+  created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS quick_notes_items (
   id          INTEGER PRIMARY KEY,
   scope       TEXT NOT NULL CHECK (scope IN ('global', 'list')),

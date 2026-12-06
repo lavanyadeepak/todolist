@@ -11,6 +11,7 @@ const { HttpError, UNITS, RECUR } = require('./fields');
 const app = express();
 const sessionLifetime = 7 * 24 * 60 * 60;
 const sessionCookie = 'todolist_session';
+const googleDriveScope = 'https://www.googleapis.com/auth/drive.file';
 
 // Keep local development convenient without exposing these values to the browser.
 // Existing process variables always win over values in .env.
@@ -66,6 +67,67 @@ const readSession = (req) => {
 const setSessionCookie = (res, token) => {
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
   res.set('Set-Cookie', `${sessionCookie}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${sessionLifetime}${secure}`);
+};
+
+const googleConfig = () => ({
+  clientId: process.env.GOOGLE_CLIENT_ID || process.env.OAUTH_CLIENT_ID,
+  clientSecret: process.env.GOOGLE_CLIENT_SECRET || process.env.OAUTH_CLIENT_SECRET,
+});
+const driveRedirectUri = (req) => process.env.GOOGLE_REDIRECT_URI || `${req.protocol}://${req.get('host')}/backup/google-drive/callback`;
+const encodeState = (value) => {
+  const payload = Buffer.from(JSON.stringify({ ...value, exp: Math.floor(Date.now() / 1000) + 10 * 60 })).toString('base64url');
+  return `${payload}.${crypto.createHmac('sha256', sessionSecret).update(payload).digest('base64url')}`;
+};
+const decodeState = (value) => {
+  try {
+    const [payload, signature] = value.split('.');
+    const expected = crypto.createHmac('sha256', sessionSecret).update(payload).digest();
+    const actual = Buffer.from(signature, 'base64url');
+    if (!payload || actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
+    const state = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    return state.exp > Math.floor(Date.now() / 1000) ? state : null;
+  } catch { return null; }
+};
+const tokenKey = () => crypto.createHash('sha256').update(sessionSecret).digest();
+const encryptToken = (value) => {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', tokenKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64url');
+};
+const decryptToken = (value) => {
+  const data = Buffer.from(value, 'base64url');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', tokenKey(), data.subarray(0, 12));
+  decipher.setAuthTag(data.subarray(12, 28));
+  return Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString('utf8');
+};
+const requireGoogleConfig = () => {
+  const config = googleConfig();
+  if (!config.clientId || !config.clientSecret || !process.env.AUTH_SECRET) {
+    throw new HttpError(503, 'Google Drive backup is not configured (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and stable AUTH_SECRET are required)');
+  }
+  return config;
+};
+const exchangeGoogleToken = async (params) => {
+  const response = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params) });
+  if (!response.ok) throw new HttpError(502, `Google authorization failed: ${await response.text()}`);
+  return response.json();
+};
+const getDriveAccessToken = async (username) => {
+  const stored = db.prepare('SELECT refresh_token FROM google_drive_tokens WHERE username = ?').get(username);
+  if (!stored) throw new HttpError(400, 'Connect Google Drive before backing up');
+  const config = requireGoogleConfig();
+  const token = await exchangeGoogleToken({ client_id: config.clientId, client_secret: config.clientSecret, refresh_token: decryptToken(stored.refresh_token), grant_type: 'refresh_token' });
+  return token.access_token;
+};
+const uploadToGoogleDrive = async (username, archive) => {
+  const accessToken = await getDriveAccessToken(username);
+  const boundary = `todolist-${crypto.randomBytes(12).toString('hex')}`;
+  const metadata = JSON.stringify({ name: `todolist-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.zip`, mimeType: 'application/zip' });
+  const body = Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: application/zip\r\n\r\n`), archive, Buffer.from(`\r\n--${boundary}--`) ]);
+  const response = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink', { method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
+  if (!response.ok) throw new HttpError(502, `Google Drive upload failed: ${await response.text()}`);
+  return response.json();
 };
 
 app.get('/login', (req, res) => {
@@ -143,6 +205,32 @@ app.get('/download/backup.zip', async (req, res) => {
   res.type('application/zip');
   res.attachment(`todolist-backup-${stamp}.zip`);
   res.send(archive);
+});
+
+app.get('/backup/google-drive', (req, res, next) => {
+  try {
+    const config = requireGoogleConfig();
+    const verifier = crypto.randomBytes(32).toString('base64url');
+    const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+    const state = encodeState({ username: readSession(req), verifier });
+    const query = new URLSearchParams({ client_id: config.clientId, redirect_uri: driveRedirectUri(req), response_type: 'code', scope: googleDriveScope, access_type: 'offline', prompt: 'consent', code_challenge: challenge, code_challenge_method: 'S256', state });
+    res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${query}`);
+  } catch (e) { next(e); }
+});
+
+app.get('/backup/google-drive/callback', async (req, res, next) => {
+  try {
+    const state = decodeState(str(req.query.state));
+    if (!state || state.username !== readSession(req)) throw new HttpError(400, 'Invalid or expired Google authorization state');
+    if (req.query.error) throw new HttpError(400, `Google authorization cancelled: ${req.query.error}`);
+    const config = requireGoogleConfig();
+    const token = await exchangeGoogleToken({ client_id: config.clientId, client_secret: config.clientSecret, code: str(req.query.code), code_verifier: state.verifier, grant_type: 'authorization_code', redirect_uri: driveRedirectUri(req) });
+    if (!token.refresh_token) throw new HttpError(502, 'Google did not return a refresh token; try connecting again');
+    db.prepare(`INSERT INTO google_drive_tokens (username, refresh_token, updated_at) VALUES (?, ?, datetime('now')) ON CONFLICT(username) DO UPDATE SET refresh_token = excluded.refresh_token, updated_at = datetime('now')`).run(state.username, encryptToken(token.refresh_token));
+    const file = await uploadToGoogleDrive(state.username, await createBackup(db));
+    const fileName = JSON.stringify(file.name || 'backup').replace(/</g, '\\u003c');
+    res.type('html').send(`<!doctype html><meta charset="utf-8"><title>Backup complete</title><script>window.opener?.postMessage({type:'todolist-google-drive-backup',ok:true,file:${fileName}}, window.location.origin); window.close();</script><p>Backup complete. This window can be closed.</p>`);
+  } catch (e) { next(e); }
 });
 
 /* ---------- JSON API ---------- */

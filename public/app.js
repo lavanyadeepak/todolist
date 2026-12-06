@@ -580,6 +580,33 @@
     await Promise.allSettled([...pendingWrites]);
     location.href = e.currentTarget.href;
   });
+  let drivePopup;
+  const drivePanel = $('#drive-backup-panel');
+  const driveStatus = $('#drive-backup-status');
+  $('#drive-backup-close').addEventListener('click', () => {
+    drivePanel.hidden = true;
+    if (drivePopup && !drivePopup.closed) drivePopup.close();
+  });
+  $('#drive-backup').addEventListener('click', async (e) => {
+    e.preventDefault();
+    drivePanel.hidden = false;
+    driveStatus.textContent = 'Preparing the latest database backup…';
+    drivePopup = window.open('about:blank', 'todolistGoogleDrive', 'popup,width=560,height=720');
+    if (!drivePopup) {
+      driveStatus.textContent = 'Please allow popups for this site, then try again.';
+      return;
+    }
+    if (pendingWrites.size) await Promise.allSettled([...pendingWrites]);
+    driveStatus.textContent = 'Waiting for Google authorization and upload…';
+    drivePopup.location.href = e.currentTarget.href;
+  });
+  window.addEventListener('message', (event) => {
+    if (event.origin !== location.origin || event.data?.type !== 'todolist-google-drive-backup') return;
+    if (event.data.ok) {
+      driveStatus.textContent = `Backup uploaded to Google Drive: ${event.data.file}`;
+      if (drivePopup && !drivePopup.closed) drivePopup.close();
+    }
+  });
   $('#notifications-button').addEventListener('click', async () => {
     try {
       await loadNotifications();

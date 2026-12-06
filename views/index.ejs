@@ -41,7 +41,13 @@
   <span class="grow"></span>
   <form action="/logout" method="post"><button type="submit">Sign out</button></form>
   <button id="notifications-button" class="notification-button" type="button" title="Open task notifications" aria-label="Open task notifications">🔔 <span id="notifications-count" hidden>0</span></button>
-  <a id="download-backup" class="btn" href="/download/backup.zip" title="Flush and download a SQLite backup">⇩ Download</a>
+  <details class="download-menu">
+    <summary class="btn" title="Database backup options">⇩ Download</summary>
+    <div class="download-menu-items">
+      <a id="download-backup" href="/download/backup.zip">Download Database</a>
+      <a id="drive-backup" href="/backup/google-drive">Backup to Google Drive</a>
+    </div>
+  </details>
   <label class="listpick">List
     <select id="list-switch">
       <% lists.forEach((l) => { %><option value="<%= l.id %>" <%= l.id === list.id ? 'selected' : '' %>><%= l.name || '(untitled)' %></option><% }) %>
@@ -158,6 +164,13 @@
 <datalist id="dl-status"><% distinct.status.forEach((v) => { %><option value="<%= v %>"><% }) %></datalist>
 
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="drive-backup-panel" class="backup-panel" hidden>
+  <div class="backup-card" role="status" aria-live="polite">
+    <button id="drive-backup-close" class="backup-close" type="button" aria-label="Close backup status">×</button>
+    <h2>Backup to Google Drive</h2>
+    <p id="drive-backup-status">Opening Google authorization…</p>
+  </div>
+</div>
 <dialog id="notifications-dialog" aria-labelledby="notifications-title">
   <form method="dialog" class="notification-header">
     <h2 id="notifications-title">Task notifications</h2>

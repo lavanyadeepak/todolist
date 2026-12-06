@@ -8,7 +8,9 @@ All users share the same task data. The app uses a sign-in page with session coo
     npm start            # http://127.0.0.1:3000
     npm test
 
-Env: `PORT`, `HOST` (set deliberately to expose it), `DB_PATH` (default `data/todolist.db`), `AUTH_SECRET`.
+Env: `PORT`, `HOST` (set deliberately to expose it), `DB_PATH` (default `data/todolist.db`), `AUTH_SECRET`,
+`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and optionally `GOOGLE_REDIRECT_URI`.
+For compatibility, `OAUTH_CLIENT_ID` and `OAUTH_CLIENT_SECRET` are also accepted as aliases.
 
 ## Authentication
 
@@ -29,6 +31,22 @@ The table is created automatically at startup. To reset a password, generate a n
 use signed, HttpOnly, SameSite cookies. Set a stable random `AUTH_SECRET` to keep sessions valid across server
 restarts; without it, a new signing key is generated on each start. In production, cookies are marked Secure, so
 use HTTPS (typically via a reverse proxy) before setting `HOST` to a non-local address.
+
+## Google Drive backup
+
+Create a Google OAuth web application client and add
+`http://127.0.0.1:3000/backup/google-drive/callback` (or the value of `GOOGLE_REDIRECT_URI`)
+to its authorized redirect URIs. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and a stable
+random `AUTH_SECRET`, then restart the app. The Download menu's **Backup to Google Drive**
+option signs in once and uploads a ZIP backup to the user's Drive. Refresh tokens are stored
+per signed-in user in SQLite in encrypted form; changing or removing `AUTH_SECRET` makes stored
+tokens unusable and requires connecting Drive again.
+
+If Google reports `redirect_uri_mismatch`, register the exact URI shown in the error details.
+For local use, either open the app at `http://127.0.0.1:3000` and register
+`http://127.0.0.1:3000/backup/google-drive/callback`, or open it at `http://localhost:3000`
+and register the corresponding `http://localhost:3000/backup/google-drive/callback` URI.
+The host and port must match exactly; adding `GOOGLE_REDIRECT_URI` explicitly is recommended.
 
 ## What's in
 - Multiple task lists (= one .tdl file / project), each with its own per-list task ID
