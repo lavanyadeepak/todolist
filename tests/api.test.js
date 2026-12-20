@@ -85,38 +85,32 @@ test('home redirects to a list and renders', async () => {
   const page = await call('GET', res.headers.get('location'));
   assert.equal(page.status, 200);
   assert.match(page.text, /ToDoList Web/);
-  assert.match(page.text, /id="quick-notes-toggle"/);
-  assert.match(page.text, /id="quick-notes-expand"/);
-  assert.match(page.text, /id="quick-notes-list"/);
-});
-
-test('quick notes support multiple global and per-list entries', async () => {
-  const list = (await call('POST', '/api/lists', { name: 'Notes list' })).json;
-  const global = (await call('POST', '/api/notes', {
-    list_id: 1, scope: 'global', content: 'Shared thought\nSecond line',
-  }));
-  const listNote = (await call('POST', '/api/notes', {
-    list_id: list.id, scope: 'list', content: 'List-only thought',
-  }));
-  assert.equal(global.status, 201);
-  assert.equal(listNote.status, 201);
-  const currentNotes = (await call('GET', `/api/notes?list_id=${list.id}`)).json.notes;
-  assert.deepEqual(currentNotes.map((note) => note.content), ['Shared thought\nSecond line', 'List-only thought']);
-  assert.equal((await call('GET', '/api/notes?list_id=1')).json.notes.length, 1);
-  assert.equal((await call('GET', '/api/notes?list_id=999')).status, 404);
-  assert.equal((await call('PATCH', `/api/notes/${listNote.json.id}`, {
-    list_id: list.id, content: 3,
-  })).status, 400);
-  assert.equal((await call('PATCH', `/api/notes/${listNote.json.id}`, {
-    list_id: 1, content: 'Not visible here',
-  })).status, 404);
-  const globalized = await call('PATCH', `/api/notes/${listNote.json.id}`, {
-    list_id: list.id, scope: 'global',
-  });
-  assert.equal(globalized.json.scope, 'global');
-  assert.equal((await call('GET', '/api/notes?list_id=1')).json.notes.length, 2);
-  assert.equal((await call('DELETE', `/api/notes/${globalized.json.id}`, { list_id: 1 })).status, 200);
-  assert.equal((await call('DELETE', `/api/lists/${list.id}`)).status, 200);
+  assert.match(page.text, /class="menu-bar"/);
+  assert.match(page.text, /<summary>New<\/summary>/);
+  assert.match(page.text, /data-act="new"/);
+  assert.match(page.text, /data-act="sub"/);
+  assert.match(page.text, /New List/);
+  assert.match(page.text, /Rename List/);
+  assert.match(page.text, /Delete List/);
+  assert.match(page.text, /<summary>Move<\/summary>/);
+  assert.match(page.text, /data-act="up"/);
+  assert.match(page.text, /data-act="down"/);
+  assert.match(page.text, /data-act="indent"/);
+  assert.match(page.text, /data-act="outdent"/);
+  assert.match(page.text, /export\.json/);
+  assert.match(page.text, /Download Database/);
+  assert.match(page.text, /Backup to Google Drive/);
+  assert.match(page.text, /Sign out/);
+  assert.match(page.text, /id="list-switch"/);
+  assert.match(page.text, /id="notifications-button"/);
+  assert.match(page.text, /name="show"/);
+  assert.match(page.text, /name="q"/);
+  assert.match(page.text, /name="status"/);
+  assert.match(page.text, /name="category"/);
+  assert.match(page.text, /name="tag"/);
+  assert.match(page.text, /name="alloc"/);
+  assert.doesNotMatch(page.text, /quick-notes|Quick Notes/);
+  assert.equal((await call('GET', '/api/notes')).status, 404);
 });
 
 test('create, nest, reorder, update, done, delete', async () => {
@@ -197,15 +191,17 @@ test('recurring task resets with advanced dates; spawn-copy mode keeps the old o
 });
 
 test('notifications summarize incomplete dated tasks across lists', async () => {
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const dated = (await call('POST', '/api/tasks', { list_id: 1, title: 'Notification task' })).json;
-  await call('PATCH', `/api/tasks/${dated.id}`, { start_date: '2026-11-22', due_date: '2026-11-22' });
+  await call('PATCH', `/api/tasks/${dated.id}`, { start_date: today, due_date: today });
   const result = await call('GET', '/api/notifications');
   assert.equal(result.status, 200);
   assert.ok(result.json.counts.today >= 1);
   assert.ok(result.json.agenda.today.some((task) => task.title === 'Notification task'));
 
   const undated = (await call('POST', '/api/tasks', { list_id: 1, title: 'No due date' })).json;
-  await call('PATCH', `/api/tasks/${undated.id}`, { start_date: '2026-11-22' });
+  await call('PATCH', `/api/tasks/${undated.id}`, { start_date: today });
   const withoutDueDate = await call('GET', '/api/notifications');
   assert.ok(!Object.values(withoutDueDate.json.agenda).flat().some((task) => task.title === 'No due date'));
 });

@@ -23,40 +23,60 @@
 </head>
 <body data-list-id="<%= list.id %>">
 
-<nav class="toolbar" aria-label="Task actions">
-  <button data-act="new" title="New task after selection (Insert)">＋ Task</button>
-  <button data-act="sub" title="New subtask (Ctrl+Insert)">⤷ Subtask</button>
-  <button data-act="delete" title="Delete task (Delete)">✕ Delete</button>
-  <span class="sep"></span>
-  <button data-act="up" title="Move up (Alt+↑)">▲</button>
-  <button data-act="down" title="Move down (Alt+↓)">▼</button>
-  <button data-act="outdent" title="Outdent (Alt+←)">⇤</button>
-  <button data-act="indent" title="Indent (Alt+→)">⇥</button>
-  <span class="sep"></span>
-  <button data-act="expand">Expand all</button>
-  <button data-act="collapse">Collapse all</button>
-  <span class="sep"></span>
-  <a class="btn" href="/lists/<%= list.id %>/export.json" title="Download as JSON">⇩ Export</a>
-  <button id="quick-notes-toggle" type="button" aria-expanded="false" aria-controls="quick-notes">📝 Quick Notes</button>
-  <span class="grow"></span>
-  <form action="/logout" method="post"><button type="submit">Sign out</button></form>
-  <button id="notifications-button" class="notification-button" type="button" title="Open task notifications" aria-label="Open task notifications">🔔 <span id="notifications-count" hidden>0</span></button>
-  <details class="download-menu">
-    <summary class="btn" title="Database backup options">⇩ Download</summary>
-    <div class="download-menu-items">
-      <a id="download-backup" href="/download/backup.zip">Download Database</a>
-      <a id="drive-backup" href="/backup/google-drive">Backup to Google Drive</a>
+<nav class="menu-bar" aria-label="Main menu">
+  <details class="menu">
+    <summary>New</summary>
+    <div class="menu-items">
+      <button data-act="new" title="New task after selection (Insert)">Task</button>
+      <button data-act="sub" title="New subtask (Ctrl+Insert)">Subtask</button>
     </div>
   </details>
+  <details class="menu">
+    <summary>List</summary>
+    <div class="menu-items">
+      <button data-act="newlist">New List</button>
+      <button data-act="renamelist">Rename List</button>
+      <button data-act="deletelist" <%= lists.length < 2 ? 'disabled' : '' %>>Delete List</button>
+    </div>
+  </details>
+  <button class="menu-action" data-act="delete" title="Delete task (Delete)">Delete</button>
+  <details class="menu">
+    <summary>Move</summary>
+    <div class="menu-items">
+      <button data-act="up" title="Move up (Alt+↑)">Up</button>
+      <button data-act="down" title="Move down (Alt+↓)">Down</button>
+    </div>
+  </details>
+  <button class="menu-action" data-act="indent" title="Indent (Alt+→)">Indent</button>
+  <button class="menu-action" data-act="outdent" title="Outdent (Alt+←)">Outdent</button>
+  <details class="menu">
+    <summary>Export</summary>
+    <div class="menu-items">
+      <a href="/lists/<%= list.id %>/export.json" title="Download as JSON">JSON</a>
+      <a id="download-backup" href="/download/backup.zip">Download Database</a>
+    </div>
+  </details>
+  <a class="btn menu-action menu-link" id="drive-backup" href="/backup/google-drive">Backup to Google Drive</a>
+  <details class="menu">
+    <summary>View</summary>
+    <div class="menu-items">
+      <button data-act="expand">Expand all</button>
+      <button data-act="collapse">Collapse all</button>
+    </div>
+  </details>
+  <span class="grow"></span>
+  <form action="/logout" method="post"><button type="submit" class="menu-action">Sign out</button></form>
+</nav>
+
+<div class="toolbar" aria-label="Task toolbar">
   <label class="listpick">List
     <select id="list-switch">
       <% lists.forEach((l) => { %><option value="<%= l.id %>" <%= l.id === list.id ? 'selected' : '' %>><%= l.name || '(untitled)' %></option><% }) %>
     </select>
   </label>
-  <button data-act="newlist">＋ List</button>
-  <button data-act="deletelist" <%= lists.length < 2 ? 'disabled' : '' %>>Delete list</button>
-  <button data-act="renamelist">Rename list</button>
-</nav>
+  <span class="grow"></span>
+  <button id="notifications-button" class="notification-button" type="button" title="Open task notifications" aria-label="Open task notifications">🔔 Notifications <span id="notifications-count" hidden>0</span></button>
+</div>
 
 <form class="filters" method="get" id="filters">
   <input type="hidden" name="sort" value="<%= f.sort %>">
@@ -105,21 +125,9 @@
       <p class="empty" id="empty"><%= total ? 'No tasks match the current filter.' : 'No tasks yet. Press “＋ Task” or the Insert key.' %></p>
     <% } %>
   </section>
-  <aside class="quick-notes" id="quick-notes" aria-label="Quick Notes" aria-hidden="true" inert>
-    <header class="quick-notes-header">
-      <h2>Quick Notes</h2>
-      <span class="meta" id="quick-notes-status" role="status" aria-live="polite"></span>
-      <button id="quick-notes-expand" type="button" aria-expanded="false" aria-label="Expand notes grid" title="Expand notes grid">⋯</button>
-    </header>
-    <div class="quick-notes-list" id="quick-notes-list" aria-live="polite"></div>
-    <footer class="quick-notes-footer">
-      <button id="quick-notes-add-list" type="button">＋ This list</button>
-      <button id="quick-notes-add-global" type="button">＋ Global</button>
-    </footer>
-  </aside>
   <aside class="panel" aria-label="Task details" id="panel" hidden>
     <label class="comments-label" for="f-comments">Comments</label>
-    <textarea id="f-comments" data-field="comments" rows="10" placeholder="Notes for this task"></textarea>
+    <textarea id="f-comments" data-field="comments" rows="10" placeholder="Comments for this task"></textarea>
 
     <div class="attrs">
       <label>Allocated to <input data-field="allocated_to" list="dl-alloc" placeholder="comma separated"></label>
