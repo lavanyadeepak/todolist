@@ -37,8 +37,8 @@ use HTTPS (typically via a reverse proxy) before setting `HOST` to a non-local a
 Create a Google OAuth web application client and add
 `http://127.0.0.1:3000/backup/google-drive/callback` (or the value of `GOOGLE_REDIRECT_URI`)
 to its authorized redirect URIs. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and a stable
-random `AUTH_SECRET`, then restart the app. The Download menu's **Backup to Google Drive**
-option signs in once and uploads a ZIP backup to the user's Drive. Refresh tokens are stored
+random `AUTH_SECRET`, then restart the app. The **Backup to Google Drive** menu option signs
+in once and uploads a ZIP backup to the user's Drive. Refresh tokens are stored
 per signed-in user in SQLite in encrypted form; changing or removing `AUTH_SECRET` makes stored
 tokens unusable and requires connecting Drive again.
 
@@ -49,13 +49,13 @@ and register the corresponding `http://localhost:3000/backup/google-drive/callba
 The host and port must match exactly; adding `GOOGLE_REDIRECT_URI` explicitly is recommended.
 
 ## What's in
+- Menu bar for creating, moving, deleting, exporting, and managing task lists; toolbar for list switching and notifications
 - Multiple task lists (= one .tdl file / project), each with its own per-list task ID
 - Unlimited nested subtasks; move up/down, indent/outdent, collapse/expand (state remembered)
 - Fields: title, comments, priority, risk, % done (parents roll up from children), status, allocated to/by,
   category, tags, colour, flag, lock, start/due/done dates, time estimate/spent (+units), cost,
   dependencies, file link, external id, version, icon, recurrence (daily/weekly/monthly/yearly; reuse or spawn copy)
 - Filters (show, text, status, category, tag, allocated to), column sorting, JSON export
-- Quick Notes with a global scratchpad, per-list notes, automatic saving, and line-to-task promotion
 - Keyboard: Insert / Ctrl+Insert, Delete, F2, arrows, Alt+arrows
 
 ## Not yet (vs the original)
