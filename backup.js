@@ -89,15 +89,8 @@ async function createBackup(db) {
   try {
     await db.backup(snapshot);
     const database = fs.readFileSync(snapshot);
-    const manifest = [
-      'ToDoList Web SQLite backup',
-      `Created: ${new Date().toISOString()}`,
-      'Restore: replace the application database file with backup/todolist.db while the server is stopped.',
-      '',
-    ].join('\n');
     return zip([
-      { name: 'backup/todolist.db', data: database },
-      { name: 'backup/README.txt', data: manifest },
+      { name: 'backup/todolist.db', data: database }
     ]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
