@@ -10,6 +10,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const bcrypt = require('bcryptjs');
+const http = require('node:http');
 const app = require('../app');
 const db = require('../db');
 
@@ -116,8 +117,89 @@ test('home redirects to a list and renders', async () => {
   assert.match(page.text, /name="category"/);
   assert.match(page.text, /name="tag"/);
   assert.match(page.text, /name="alloc"/);
+  assert.match(page.text, /id="task-notes-open"/);
+  assert.match(page.text, /id="task-notes-dialog"/);
   assert.doesNotMatch(page.text, /quick-notes|Quick Notes/);
   assert.equal((await call('GET', '/api/notes')).status, 404);
+});
+
+test('task notes create, update, preserve note metadata, and handle service outages', async () => {
+  const storedNotes = new Map();
+  let nextId = 1;
+  let lastUpdatePayload;
+  let notesApiAvailable = true;
+  const notesServer = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+    const noteId = req.url.match(/^\/api\/notes\/([^/]+)$/)?.[1];
+    let note;
+    if (req.method === 'GET' && req.url === '/api/health') {
+      res.setHeader('Content-Type', 'application/json');
+      return res.end(JSON.stringify({ status: 'ok' }));
+    } else if (req.method === 'POST' && req.url === '/api/notes' && !notesApiAvailable) {
+      res.writeHead(404);
+      return res.end(JSON.stringify({ error: 'Not found' }));
+    } else if (req.method === 'POST' && req.url === '/api/notes') {
+      note = { ...body, id: `note-${nextId++}`, tags: [], notebook_id: null };
+      storedNotes.set(note.id, note);
+      res.statusCode = 201;
+    } else if (noteId && req.method === 'GET' && storedNotes.has(noteId)) {
+      note = storedNotes.get(noteId);
+    } else if (noteId && req.method === 'PUT' && storedNotes.has(noteId)) {
+      lastUpdatePayload = body;
+      note = {
+        ...storedNotes.get(noteId),
+        ...body,
+        tags: body.tags.map((name, index) => ({ id: index + 1, name })),
+      };
+      storedNotes.set(noteId, note);
+    } else {
+      res.writeHead(404);
+      return res.end(JSON.stringify({ error: 'Not found' }));
+    }
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(note));
+  });
+  await new Promise((resolve) => notesServer.listen(0, '127.0.0.1', resolve));
+  const previousBaseUrl = process.env.NOTES_BASE_URL;
+  process.env.NOTES_BASE_URL = `http://127.0.0.1:${notesServer.address().port}`;
+  const notesList = (await call('POST', '/api/lists', { name: 'Notes integration tests' })).json;
+  try {
+    const task = (await call('POST', '/api/tasks', { list_id: notesList.id, title: 'Notes task' })).json;
+    assert.deepEqual((await call('GET', `/api/tasks/${task.id}/notes`)).json, { note: null });
+
+    const created = await call('PUT', `/api/tasks/${task.id}/notes`, { title: 'Task notes', body: 'First draft' });
+    assert.equal(created.status, 200);
+    assert.equal(created.json.note.title, 'Task notes');
+    assert.equal((await call('GET', `/api/tasks/${task.id}/notes`)).json.note.body, 'First draft');
+
+    const saved = storedNotes.get(created.json.note.id);
+    saved.tags = [{ id: 1, name: 'planning' }];
+    saved.notebook_id = 9;
+    const updated = await call('PUT', `/api/tasks/${task.id}/notes`, { title: 'Task notes', body: 'Updated' });
+    assert.equal(updated.json.note.body, 'Updated');
+    assert.deepEqual(lastUpdatePayload.tags, ['planning']);
+    assert.deepEqual(storedNotes.get(saved.id).tags, [{ id: 1, name: 'planning' }]);
+    assert.equal(storedNotes.get(saved.id).notebook_id, 9);
+
+    const unlinked = (await call('POST', '/api/tasks', { list_id: notesList.id, title: 'Unavailable API task' })).json;
+    notesApiAvailable = false;
+    const missingApi = await call('PUT', `/api/tasks/${unlinked.id}/notes`, { title: 'Unavailable', body: '' });
+    assert.equal(missingApi.status, 503);
+    assert.match(missingApi.json.error, /Notes API endpoint \/api\/notes was not found/);
+
+    process.env.NOTES_BASE_URL = 'http://127.0.0.1:1';
+    assert.equal((await call('GET', `/api/tasks/${task.id}/notes`)).status, 503);
+    const offlineTask = (await call('POST', '/api/tasks', { list_id: notesList.id, title: 'Offline notes task' })).json;
+    assert.equal((await call('GET', `/api/tasks/${offlineTask.id}/notes`)).status, 503);
+    assert.equal((await call('GET', '/lists/1')).status, 200);
+  } finally {
+    if (previousBaseUrl === undefined) delete process.env.NOTES_BASE_URL;
+    else process.env.NOTES_BASE_URL = previousBaseUrl;
+    await call('DELETE', `/api/lists/${notesList.id}`);
+    await new Promise((resolve, reject) => notesServer.close((error) => error ? reject(error) : resolve()));
+  }
 });
 
 test('create, nest, reorder, update, done, delete', async () => {

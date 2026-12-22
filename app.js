@@ -5,6 +5,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('./db');
 const T = require('./tasks');
+const notes = require('./notes-service');
 const { createBackup } = require('./backup');
 const { HttpError, UNITS, RECUR } = require('./fields');
 
@@ -354,6 +355,43 @@ app.delete('/api/tasks/:id', (req, res) => { T.deleteTask(idParam(req.params.id)
 app.post('/api/tasks/:id/move', (req, res) => {
   T.moveTask(idParam(req.params.id), str(req.body.action));
   res.json({ ok: true });
+});
+app.get('/api/tasks/:id/notes', async (req, res) => {
+  const task = T.getTask(idParam(req.params.id));
+  if (!task.notes_id) {
+    await notes.checkHealth();
+    return res.json({ note: null });
+  }
+  res.json({ note: notes.validateNote(await notes.getNote(task.notes_id)) });
+});
+app.put('/api/tasks/:id/notes', async (req, res) => {
+  const taskId = idParam(req.params.id);
+  const task = T.getTask(taskId);
+  if (task.locked) throw new HttpError(423, 'Task is locked');
+  const { title, body } = req.body || {};
+  if (typeof title !== 'string' || !title.trim() || typeof body !== 'string') {
+    throw new HttpError(400, 'A non-empty title and a body string are required');
+  }
+
+  let note;
+  if (task.notes_id) {
+    const existing = notes.validateNote(await notes.getNote(task.notes_id));
+    note = notes.validateNote(await notes.updateNote(task.notes_id, {
+      title,
+      body,
+      tags: existing.tags.map((tag) => tag.name),
+      notebook_id: existing.notebook_id ?? null,
+    }));
+  } else {
+    note = notes.validateNote(await notes.createNote({
+      title,
+      body,
+      tags: [],
+      notebook_id: null,
+    }));
+    T.setTaskNotesId(taskId, note.id);
+  }
+  res.json({ note });
 });
 
 /* ---------- errors ---------- */

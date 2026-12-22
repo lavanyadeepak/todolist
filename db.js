@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 
   title           TEXT    NOT NULL,
   comments        TEXT    NOT NULL DEFAULT '',
+  notes_id        TEXT    NOT NULL DEFAULT '',
   priority        INTEGER NOT NULL DEFAULT 5 CHECK (priority BETWEEN 0 AND 10),
   risk            INTEGER NOT NULL DEFAULT 0 CHECK (risk BETWEEN 0 AND 10),
   percent_done    INTEGER NOT NULL DEFAULT 0 CHECK (percent_done BETWEEN 0 AND 100),
@@ -81,5 +82,9 @@ CREATE TABLE IF NOT EXISTS google_drive_tokens (
 );
 
 `);
+
+if (!db.prepare('PRAGMA table_info(tasks)').all().some((column) => column.name === 'notes_id')) {
+  db.exec("ALTER TABLE tasks ADD COLUMN notes_id TEXT NOT NULL DEFAULT ''");
+}
 
 module.exports = db;
