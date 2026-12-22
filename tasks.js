@@ -119,6 +119,14 @@ const updateTask = db.transaction((id, patch) => {
   return getTask(id);
 });
 
+function setTaskNotesId(id, notesId) {
+  const task = getTask(id);
+  if (task.locked) throw new HttpError(423, 'Task is locked');
+  db.prepare('UPDATE tasks SET notes_id = ?, last_mod = ? WHERE id = ?')
+    .run(notesId, nowStamp(), id);
+  return getTask(id);
+}
+
 function setDone(id, done) {
   const t = getTask(id);
   const stamp = nowStamp();
@@ -319,5 +327,5 @@ function notificationAgenda() {
 
 module.exports = {
   today, getList, getTask, createList, renameList, deleteList,
-  createTask, updateTask, deleteTask, moveTask, buildTree, exportList, notificationAgenda,
+  createTask, updateTask, setTaskNotesId, deleteTask, moveTask, buildTree, exportList, notificationAgenda,
 };

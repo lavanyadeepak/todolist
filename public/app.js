@@ -6,6 +6,7 @@
 
   let tasks = {};
   let selected = null;
+  let notesTaskId = null;
   let collapsed = new Set();
   try { collapsed = new Set(JSON.parse(localStorage.getItem(collapseKey) || '[]')); } catch { /* ignore */ }
   const saveCollapsed = () => { try { localStorage.setItem(collapseKey, JSON.stringify([...collapsed])); } catch { /* ignore */ } };
@@ -160,6 +161,7 @@
       else if (f === 'color') el.value = t.color || '#000000';
       else el.value = t[f] ?? '';
     });
+    $('#notes-summary').value = t.notes_id ? 'Linked note' : '';
     $('#clear-color').disabled = !!t.locked || !t.color;
     $('#meta').textContent =
       `ID ${t.uid} · created ${t.created_at.slice(0, 16).replace('T', ' ')} · modified ${t.last_mod.slice(0, 16).replace('T', ' ')}`;
@@ -177,6 +179,65 @@
     patchTask(selected, { [el.dataset.field]: el.type === 'checkbox' ? el.checked : el.value });
   });
   $('#clear-color').addEventListener('click', () => selected != null && patchTask(selected, { color: '' }));
+
+  const notesDialog = $('#task-notes-dialog');
+  const notesTitle = $('#task-note-title');
+  const notesBody = $('#task-note-body');
+  const notesStatus = $('#task-notes-status');
+  const notesSave = $('#task-notes-save');
+  const setNotesEditable = (editable) => {
+    notesTitle.disabled = !editable;
+    notesBody.disabled = !editable;
+    notesSave.disabled = !editable;
+  };
+  $('#task-notes-open').addEventListener('click', async () => {
+    if (selected == null) return;
+    const taskId = selected;
+    notesTaskId = taskId;
+    const task = tasks[taskId];
+    notesTitle.value = task.title;
+    notesBody.value = '';
+    notesStatus.textContent = 'Loading notes…';
+    setNotesEditable(false);
+    notesDialog.showModal();
+    try {
+      const { note } = await api('GET', `/api/tasks/${taskId}/notes`);
+      if (notesTaskId !== taskId) return;
+      notesTitle.value = note ? note.title : task.title;
+      notesBody.value = note ? note.body : '';
+      $('#notes-summary').value = note ? note.title : '';
+      notesStatus.textContent = note ? '' : 'No note is linked yet. Saving will create one.';
+      setNotesEditable(!task.locked);
+      if (task.locked) notesStatus.textContent = 'This task is locked; its notes are read-only.';
+    } catch (error) {
+      if (notesTaskId === taskId) {
+        notesStatus.textContent = `Could not load notes: ${error.message}. The task list is still available.`;
+      }
+    }
+  });
+  notesSave.addEventListener('click', async () => {
+    if (notesTaskId == null) return;
+    const taskId = notesTaskId;
+    notesSave.disabled = true;
+    notesStatus.textContent = 'Saving…';
+    try {
+      const { note } = await api('PUT', `/api/tasks/${taskId}/notes`, {
+        title: notesTitle.value,
+        body: notesBody.value,
+      });
+      if (tasks[taskId]) tasks[taskId].notes_id = note.id;
+      if (notesTaskId !== taskId) return;
+      if (selected === taskId) $('#notes-summary').value = note.title;
+      notesStatus.textContent = 'Note saved.';
+      notesSave.disabled = false;
+    } catch (error) {
+      if (notesTaskId === taskId) {
+        notesStatus.textContent = `Could not save notes: ${error.message}. The task list is still available.`;
+        notesSave.disabled = false;
+      }
+    }
+  });
+  notesDialog.addEventListener('close', () => { notesTaskId = null; });
 
   /* ---------- tree interactions (delegated) ---------- */
   const tasksEl = $('.tasks');

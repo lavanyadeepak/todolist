@@ -134,6 +134,10 @@
       <label>Allocated by <input data-field="allocated_by"></label>
       <label>Category <input data-field="category" list="dl-category" placeholder="comma separated"></label>
       <label>Tags <input data-field="tags" list="dl-tag" placeholder="comma separated"></label>
+      <label class="pair">Notes
+        <span><input id="notes-summary" readonly placeholder="No linked note">
+          <button type="button" id="task-notes-open" class="small" aria-label="Open task notes" title="Open task notes">…</button></span>
+      </label>
       <label>Status <input data-field="status" list="dl-status"></label>
       <label>Priority (0-10) <input data-field="priority" type="number" min="0" max="10"></label>
       <label>Risk (0-10) <input data-field="risk" type="number" min="0" max="10"></label>
@@ -195,6 +199,22 @@
   <div class="notification-actions">
     <button id="notifications-email" type="button">✉ Email this summary</button>
     <span id="notifications-email-status" class="meta" role="status"></span>
+  </div>
+</dialog>
+<dialog id="task-notes-dialog" aria-labelledby="task-notes-title">
+  <form method="dialog" class="notification-header">
+    <h2 id="task-notes-title">Task notes</h2>
+    <button type="submit" aria-label="Close task notes">×</button>
+  </form>
+  <div class="task-notes-content">
+    <label for="task-note-title">Title</label>
+    <input id="task-note-title" maxlength="500">
+    <label for="task-note-body">Note</label>
+    <textarea id="task-note-body" rows="12"></textarea>
+    <p id="task-notes-status" class="meta" role="status" aria-live="polite"></p>
+    <div class="notification-actions">
+      <button id="task-notes-save" type="button">Save note</button>
+    </div>
   </div>
 </dialog>
 <script type="application/json" id="tasks-data"><%- json %></script>

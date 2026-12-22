@@ -11,6 +11,8 @@ All users share the same task data. The app uses a sign-in page with session coo
 Env: `PORT`, `HOST` (set deliberately to expose it), `DB_PATH` (default `data/todolist.db`), `AUTH_SECRET`,
 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and optionally `GOOGLE_REDIRECT_URI`.
 For compatibility, `OAUTH_CLIENT_ID` and `OAUTH_CLIENT_SECRET` are also accepted as aliases.
+Task notes are stored in the configured notes service; set `NOTES_BASE_URL` to override its default
+`http://ldnotes.lavanyadeepak.local` address. Each task links to one note by the note service's ID.
 
 ## Authentication
 
@@ -53,7 +55,7 @@ The host and port must match exactly; adding `GOOGLE_REDIRECT_URI` explicitly is
 - Multiple task lists (= one .tdl file / project), each with its own per-list task ID
 - Unlimited nested subtasks; move up/down, indent/outdent, collapse/expand (state remembered)
 - Fields: title, comments, priority, risk, % done (parents roll up from children), status, allocated to/by,
-  category, tags, colour, flag, lock, start/due/done dates, time estimate/spent (+units), cost,
+  category, tags, linked notes, colour, flag, lock, start/due/done dates, time estimate/spent (+units), cost,
   dependencies, file link, external id, version, icon, recurrence (daily/weekly/monthly/yearly; reuse or spawn copy)
 - Filters (show, text, status, category, tag, allocated to), column sorting, JSON export
 - Keyboard: Insert / Ctrl+Insert, Delete, F2, arrows, Alt+arrows
