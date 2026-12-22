@@ -11,7 +11,7 @@ const { HttpError, UNITS, RECUR } = require('./fields');
 const app = express();
 const sessionLifetime = 7 * 24 * 60 * 60;
 const sessionCookie = 'todolist_session';
-const googleDriveScope = 'https://www.googleapis.com/auth/drive.file';
+const googleDriveScope = 'https://www.googleapis.com/auth/drive.appdata';
 
 // Keep local development convenient without exposing these values to the browser.
 // Existing process variables always win over values in .env.
@@ -120,14 +120,81 @@ const getDriveAccessToken = async (username) => {
   const token = await exchangeGoogleToken({ client_id: config.clientId, client_secret: config.clientSecret, refresh_token: decryptToken(stored.refresh_token), grant_type: 'refresh_token' });
   return token.access_token;
 };
-const uploadToGoogleDrive = async (username, archive) => {
+
+const uploadToGoogleDrive = async (username, content, { filename, mimeType } = {}) => {
   const accessToken = await getDriveAccessToken(username);
+  const targetName = filename || 'todolist-backup.zip';
+  const targetMime = mimeType || 'application/zip';
+
+  // 1. Search only this app's hidden Drive data.
+  const escapedName = targetName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const searchParams = new URLSearchParams({
+    q: `'appDataFolder' in parents and name = '${escapedName}' and trashed = false`,
+    spaces: 'appDataFolder',
+    fields: 'files(id,name)',
+  });
+  const searchUrl = `https://www.googleapis.com/drive/v3/files?${searchParams}`;
+
+  const searchRes = await fetch(searchUrl, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+
+  if (!searchRes.ok) {
+    throw new HttpError(502, `Google Drive search failed: ${await searchRes.text()}`);
+  }
+
+  const { files = [] } = await searchRes.json();
+  const existingFileId = files[0]?.id;
+
+  // 2. Build multipart payload (omit `parents` when updating an existing file)
   const boundary = `todolist-${crypto.randomBytes(12).toString('hex')}`;
-  const metadata = JSON.stringify({ name: `todolist-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.zip`, mimeType: 'application/zip' });
-  const body = Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: application/zip\r\n\r\n`), archive, Buffer.from(`\r\n--${boundary}--`) ]);
-  const response = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink', { method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
-  if (!response.ok) throw new HttpError(502, `Google Drive upload failed: ${await response.text()}`);
+  const metadata = JSON.stringify(
+    existingFileId
+      ? { name: targetName, mimeType: targetMime }
+      : { name: targetName, mimeType: targetMime, parents: ['appDataFolder'] }
+  );
+
+  const body = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: ${targetMime}\r\n\r\n`),
+    content,
+    Buffer.from(`\r\n--${boundary}--`),
+  ]);
+
+  // 3. PATCH existing fileId to add a new version, or POST if first upload
+  const uploadParams = new URLSearchParams({
+    uploadType: 'multipart',
+    fields: 'id,name,modifiedTime',
+  });
+  const uploadUrl = existingFileId
+    ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existingFileId)}?${uploadParams}`
+    : `https://www.googleapis.com/upload/drive/v3/files?${uploadParams}`;
+
+  const response = await fetch(uploadUrl, {
+    method: existingFileId ? 'PATCH' : 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': `multipart/related; boundary=${boundary}`,
+    },
+    body,
+  });
+
+  if (!response.ok) {
+    throw new HttpError(502, `Google Drive upload failed: ${await response.text()}`);
+  }
+
   return response.json();
+};
+
+
+app.uploadBackupToGoogleDrive = async (req, backupPath) => {
+  const username = readSession(req);
+  if (!username || !db.prepare('SELECT 1 FROM auth_users WHERE username = ?').get(username)) {
+    throw new HttpError(401, 'Authentication required');
+  }
+  return uploadToGoogleDrive(username, await fs.promises.readFile(backupPath), {
+    filename: path.basename(backupPath),
+    mimeType: 'application/x-sqlite3',
+  });
 };
 
 app.get('/login', (req, res) => {
@@ -290,7 +357,11 @@ app.post('/api/tasks/:id/move', (req, res) => {
 });
 
 /* ---------- errors ---------- */
-app.use((req, res) => res.status(404).type('text').send('Not found'));
+app.use((req, res, next) => {
+  // server.js registers this endpoint after the app's built-in routes.
+  if (req.method === 'POST' && req.path === '/api/backup') return next();
+  res.status(404).type('text').send('Not found');
+});
 app.use((err, req, res, _next) => {
   const status = err.status || (err.code && String(err.code).startsWith('SQLITE_') ? 400 : 500);
   if (status === 500) console.error(err);

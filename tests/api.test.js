@@ -1,7 +1,14 @@
 process.env.DB_PATH = ':memory:';
+process.env.AUTH_SECRET = 'test-auth-secret-for-google-drive';
+process.env.GOOGLE_CLIENT_ID = 'test-google-client-id';
+process.env.GOOGLE_CLIENT_SECRET = 'test-google-client-secret';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 const bcrypt = require('bcryptjs');
 const app = require('../app');
 const db = require('../db');
@@ -233,4 +240,65 @@ test('downloads a flushed SQLite backup as a ZIP', async () => {
   assert.match(backup.text, /^PK/);
   assert.equal(backup.text.charCodeAt(0), 0x50);
   assert.equal(backup.text.charCodeAt(1), 0x4b);
+});
+
+test('uploads Drive backups to appDataFolder and updates matching backups', async () => {
+  const authorization = await fetch(`${base}/backup/google-drive`, {
+    headers: { Cookie: session },
+    redirect: 'manual',
+  });
+  const authorizationUrl = new URL(authorization.headers.get('location'));
+  assert.equal(authorizationUrl.searchParams.get('scope'), 'https://www.googleapis.com/auth/drive.appdata');
+
+  const key = crypto.createHash('sha256').update(process.env.AUTH_SECRET).digest();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([cipher.update('test-refresh-token', 'utf8'), cipher.final()]);
+  const encryptedToken = Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString('base64url');
+  db.prepare(`INSERT INTO google_drive_tokens (username, refresh_token, updated_at)
+    VALUES (?, ?, datetime('now'))
+    ON CONFLICT(username) DO UPDATE SET refresh_token = excluded.refresh_token`).run('tester', encryptedToken);
+
+  const backupPath = path.join(os.tmpdir(), `todolist-drive-${process.pid}.db`);
+  const backupContents = Buffer.from('sqlite-backup');
+  await fs.writeFile(backupPath, backupContents);
+  const originalFetch = global.fetch;
+  const uploads = [];
+  let searches = 0;
+  global.fetch = async (input, options = {}) => {
+    const url = new URL(input);
+    if (url.hostname === 'oauth2.googleapis.com') {
+      return new Response(JSON.stringify({ access_token: 'test-access-token' }), { status: 200 });
+    }
+    if (url.pathname === '/drive/v3/files') {
+      assert.equal(url.searchParams.get('spaces'), 'appDataFolder');
+      assert.match(url.searchParams.get('q'), /'appDataFolder' in parents/);
+      searches += 1;
+      const files = searches === 1 ? [] : [{ id: 'existing-drive-file', name: path.basename(backupPath) }];
+      return new Response(JSON.stringify({ files }), { status: 200 });
+    }
+    if (url.pathname.startsWith('/upload/drive/v3/files')) {
+      uploads.push({ url, options });
+      return new Response(JSON.stringify({ id: 'existing-drive-file', name: path.basename(backupPath) }), { status: 200 });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
+
+  try {
+    const request = { get: () => session };
+    await app.uploadBackupToGoogleDrive(request, backupPath);
+    await app.uploadBackupToGoogleDrive(request, backupPath);
+
+    assert.equal(uploads.length, 2);
+    assert.equal(uploads[0].options.method, 'POST');
+    assert.equal(uploads[0].url.searchParams.get('uploadType'), 'multipart');
+    assert.match(uploads[0].options.body.toString(), /"parents":\["appDataFolder"\]/);
+    assert.ok(uploads[0].options.body.includes(backupContents));
+    assert.equal(uploads[1].options.method, 'PATCH');
+    assert.equal(uploads[1].url.pathname, '/upload/drive/v3/files/existing-drive-file');
+    assert.doesNotMatch(uploads[1].options.body.toString(), /"parents"/);
+  } finally {
+    global.fetch = originalFetch;
+    await fs.rm(backupPath, { force: true });
+  }
 });
