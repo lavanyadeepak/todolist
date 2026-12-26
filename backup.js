@@ -81,6 +81,65 @@ function zip(entries) {
   return Buffer.concat([...local, ...central, end]);
 }
 
+function extractDatabase(archive) {
+  if (!Buffer.isBuffer(archive) || archive.length < 22) throw new Error('Invalid backup archive');
+
+  let endOffset = -1;
+  const minOffset = Math.max(0, archive.length - 22 - 0xffff);
+  for (let offset = archive.length - 22; offset >= minOffset; offset--) {
+    if (archive.readUInt32LE(offset) === 0x06054b50
+      && offset + 22 + archive.readUInt16LE(offset + 20) === archive.length) {
+      endOffset = offset;
+      break;
+    }
+  }
+  if (endOffset < 0 || archive.readUInt16LE(endOffset + 4) !== 0
+    || archive.readUInt16LE(endOffset + 6) !== 0) {
+    throw new Error('Invalid backup archive');
+  }
+
+  const entryCount = archive.readUInt16LE(endOffset + 10);
+  const centralSize = archive.readUInt32LE(endOffset + 12);
+  const centralOffset = archive.readUInt32LE(endOffset + 16);
+  if (entryCount !== 1 || centralOffset + centralSize > endOffset) {
+    throw new Error('Invalid backup archive');
+  }
+
+  const central = centralOffset;
+  if (archive.readUInt32LE(central) !== 0x02014b50) throw new Error('Invalid backup archive');
+  const flags = archive.readUInt16LE(central + 8);
+  const method = archive.readUInt16LE(central + 10);
+  const expectedCrc = archive.readUInt32LE(central + 16);
+  const compressedSize = archive.readUInt32LE(central + 20);
+  const uncompressedSize = archive.readUInt32LE(central + 24);
+  const nameLength = archive.readUInt16LE(central + 28);
+  const extraLength = archive.readUInt16LE(central + 30);
+  const commentLength = archive.readUInt16LE(central + 32);
+  const localOffset = archive.readUInt32LE(central + 42);
+  const name = archive.toString('utf8', central + 46, central + 46 + nameLength);
+  if (name !== 'backup/todolist.db' || (flags & 1) || method !== 0
+    || compressedSize !== uncompressedSize || compressedSize === 0xffffffff
+    || central + 46 + nameLength + extraLength + commentLength !== centralOffset + centralSize) {
+    throw new Error('Invalid backup archive');
+  }
+
+  if (archive.readUInt32LE(localOffset) !== 0x04034b50) throw new Error('Invalid backup archive');
+  const localFlags = archive.readUInt16LE(localOffset + 6);
+  const localMethod = archive.readUInt16LE(localOffset + 8);
+  const localNameLength = archive.readUInt16LE(localOffset + 26);
+  const localExtraLength = archive.readUInt16LE(localOffset + 28);
+  const localName = archive.toString('utf8', localOffset + 30, localOffset + 30 + localNameLength);
+  const dataOffset = localOffset + 30 + localNameLength + localExtraLength;
+  if ((localFlags & 1) || localMethod !== method || localName !== name
+    || dataOffset + compressedSize > centralOffset) {
+    throw new Error('Invalid backup archive');
+  }
+
+  const database = archive.subarray(dataOffset, dataOffset + compressedSize);
+  if (crc32(database) !== expectedCrc) throw new Error('Backup archive checksum failed');
+  return Buffer.from(database);
+}
+
 async function createBackup(db) {
   // Checkpoint first so committed WAL pages are persisted before the snapshot.
   db.pragma('wal_checkpoint(TRUNCATE)');
@@ -97,4 +156,4 @@ async function createBackup(db) {
   }
 }
 
-module.exports = { createBackup };
+module.exports = { createBackup, extractDatabase };

@@ -408,6 +408,56 @@
       if (drivePopup && !drivePopup.closed) drivePopup.close();
     }
   });
+  const restoreDialog = $('#drive-restore-dialog');
+  const restoreStatus = $('#drive-restore-status');
+  const restoreVersion = $('#drive-restore-version');
+  const restoreButton = $('#drive-restore-submit');
+  $('#restore-drive-backup').addEventListener('click', async () => {
+    restoreDialog.showModal();
+    restoreStatus.textContent = 'Loading Google Drive versions…';
+    restoreVersion.replaceChildren();
+    restoreVersion.disabled = true;
+    restoreButton.disabled = true;
+    try {
+      const { versions } = await api('GET', '/api/backup/versions');
+      if (!versions.length) {
+        restoreStatus.textContent = 'No Google Drive backup versions were found.';
+        return;
+      }
+      versions.forEach((version) => {
+        const option = document.createElement('option');
+        option.value = version.id;
+        const date = new Date(version.modifiedTime);
+        const label = Number.isNaN(date.getTime()) ? 'Unknown date' : date.toLocaleString();
+        const bytes = Number(version.size);
+        const size = version.size != null && Number.isFinite(bytes) ? ` · ${bytes.toLocaleString()} bytes` : '';
+        option.textContent = `${label}${size}`;
+        restoreVersion.append(option);
+      });
+      restoreVersion.disabled = false;
+      restoreButton.disabled = false;
+      restoreStatus.textContent = 'Choose a version to restore.';
+    } catch (e) {
+      restoreStatus.textContent = e.message;
+    }
+  });
+  restoreButton.addEventListener('click', async () => {
+    const revisionId = restoreVersion.value;
+    if (!revisionId || !confirm('Replace all current task lists and tasks with this backup version?')) return;
+    restoreButton.disabled = true;
+    restoreVersion.disabled = true;
+    restoreStatus.textContent = 'Restoring backup…';
+    try {
+      if (pendingWrites.size) await Promise.allSettled([...pendingWrites]);
+      await api('POST', '/api/backup/restore', { revisionId });
+      restoreStatus.textContent = 'Backup restored. Reloading…';
+      location.reload();
+    } catch (e) {
+      restoreStatus.textContent = e.message;
+      restoreVersion.disabled = false;
+      restoreButton.disabled = false;
+    }
+  });
   $('#notifications-button').addEventListener('click', async () => {
     try {
       await loadNotifications();

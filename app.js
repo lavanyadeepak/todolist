@@ -1,12 +1,14 @@
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const crypto = require('crypto');
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const Database = require('better-sqlite3');
 const db = require('./db');
 const T = require('./tasks');
 const notes = require('./notes-service');
-const { createBackup } = require('./backup');
+const { createBackup, extractDatabase } = require('./backup');
 const { HttpError, UNITS, RECUR } = require('./fields');
 
 const app = express();
@@ -186,6 +188,79 @@ const uploadToGoogleDrive = async (username, content, { filename, mimeType } = {
   return response.json();
 };
 
+const findDriveBackup = async (accessToken) => {
+  const params = new URLSearchParams({
+    q: "'appDataFolder' in parents and name = 'todolist-backup.zip' and trashed = false",
+    spaces: 'appDataFolder',
+    fields: 'files(id,name)',
+  });
+  const response = await fetch(`https://www.googleapis.com/drive/v3/files?${params}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!response.ok) throw new HttpError(502, `Google Drive search failed: ${await response.text()}`);
+  const { files = [] } = await response.json();
+  return files[0] || null;
+};
+
+const listDriveBackupRevisions = async (accessToken, fileId) => {
+  const fields = 'revisions(id,modifiedTime,size)';
+  const response = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/revisions?fields=${fields}`,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  );
+  if (!response.ok) throw new HttpError(502, `Google Drive version listing failed: ${await response.text()}`);
+  const { revisions = [] } = await response.json();
+  return revisions;
+};
+
+const restoreTaskDatabase = (databaseBytes) => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'todolist-restore-'));
+  const tempPath = path.join(tempDir, 'restore.db');
+  let source;
+  try {
+    fs.writeFileSync(tempPath, databaseBytes);
+    source = new Database(tempPath, { readonly: true, fileMustExist: true });
+    if (source.pragma('integrity_check', { simple: true }) !== 'ok'
+      || source.pragma('foreign_key_check').length) {
+      throw new HttpError(422, 'The selected backup database failed integrity checks');
+    }
+
+    const snapshot = {};
+    for (const table of ['lists', 'tasks']) {
+      const sourceColumns = source.pragma(`table_info(${table})`).map((column) => column.name);
+      const targetColumns = db.pragma(`table_info(${table})`);
+      if (!sourceColumns.length) throw new HttpError(422, 'The selected backup is not a ToDoList database');
+      const sourceSet = new Set(sourceColumns);
+      const missingRequired = targetColumns.filter((column) =>
+        column.notnull && column.dflt_value === null && !column.pk && !sourceSet.has(column.name));
+      if (missingRequired.length) throw new HttpError(422, 'The selected backup is not compatible with this version');
+      snapshot[table] = {
+        columns: targetColumns.map((column) => column.name).filter((name) => sourceSet.has(name)),
+        rows: source.prepare(`SELECT * FROM ${table}`).all(),
+      };
+    }
+    if (!snapshot.lists.rows.length) throw new HttpError(422, 'The selected backup contains no task lists');
+
+    const quote = (name) => `"${name.replace(/"/g, '""')}"`;
+    const restore = db.transaction(() => {
+      db.pragma('defer_foreign_keys = ON');
+      db.exec('DELETE FROM tasks; DELETE FROM lists;');
+      for (const table of ['lists', 'tasks']) {
+        const { columns, rows } = snapshot[table];
+        const insert = db.prepare(
+          `INSERT INTO ${table} (${columns.map(quote).join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
+        );
+        for (const row of rows) insert.run(columns.map((column) => row[column]));
+      }
+    });
+    restore();
+    return { lists: snapshot.lists.rows.length, tasks: snapshot.tasks.rows.length };
+  } finally {
+    source?.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+};
+
 
 app.uploadBackupToGoogleDrive = async (req, backupPath) => {
   const username = readSession(req);
@@ -273,6 +348,44 @@ app.get('/download/backup.zip', async (req, res) => {
   res.type('application/zip');
   res.attachment(`todolist-backup-${stamp}.zip`);
   res.send(archive);
+});
+
+app.get('/api/backup/versions', async (req, res, next) => {
+  try {
+    const accessToken = await getDriveAccessToken(readSession(req));
+    const file = await findDriveBackup(accessToken);
+    if (!file) return res.json({ versions: [] });
+    const revisions = await listDriveBackupRevisions(accessToken, file.id);
+    revisions.sort((a, b) => new Date(b.modifiedTime) - new Date(a.modifiedTime));
+    res.json({ versions: revisions });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/backup/restore', async (req, res, next) => {
+  try {
+    const revisionId = str(req.body?.revisionId);
+    if (!revisionId || revisionId.length > 200) throw new HttpError(400, 'A backup version is required');
+
+    const accessToken = await getDriveAccessToken(readSession(req));
+    const file = await findDriveBackup(accessToken);
+    if (!file) throw new HttpError(404, 'No Google Drive backup was found');
+    const revisions = await listDriveBackupRevisions(accessToken, file.id);
+    if (!revisions.some((revision) => revision.id === revisionId)) {
+      throw new HttpError(404, 'The selected backup version was not found');
+    }
+
+    const response = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(file.id)}/revisions/${encodeURIComponent(revisionId)}?alt=media`,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+    );
+    if (!response.ok) throw new HttpError(502, `Google Drive restore download failed: ${await response.text()}`);
+
+    let databaseBytes;
+    try { databaseBytes = extractDatabase(Buffer.from(await response.arrayBuffer())); } catch {
+      throw new HttpError(422, 'The selected Google Drive version is not a valid ToDoList backup');
+    }
+    res.json({ ok: true, restored: restoreTaskDatabase(databaseBytes) });
+  } catch (e) { next(e); }
 });
 
 app.get('/backup/google-drive', (req, res, next) => {

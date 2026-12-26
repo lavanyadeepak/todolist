@@ -42,22 +42,3 @@ app.post('/api/backup', async (req, res) => {
   }
 });
 
-// List available versions (revisions) of todolist-backup.zip in appDataFolder
-app.get('/api/backup/versions', async (req, res) => {
-  const accessToken = await getDriveAccessToken(req.user.username);
-  const query = encodeURIComponent("name = 'todolist-backup.zip' and trashed = false");
-
-  const searchRes = await fetch(
-    `https://googleapis.com{query}&fields=files(id)`,
-    { headers: { Authorization: `Bearer ${accessToken}` } }
-  );
-  const { files = [] } = await searchRes.json();
-  if (!files[0]) return res.json({ versions: [] });
-
-  const revRes = await fetch(
-    `https://googleapis.com{files[0].id}/revisions?fields=revisions(id,modifiedTime,size)`,
-    { headers: { Authorization: `Bearer ${accessToken}` } }
-  );
-  res.json(await revRes.json());
-});
-
