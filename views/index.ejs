@@ -71,7 +71,7 @@
 <div class="toolbar" aria-label="Task toolbar">
   <label class="listpick">List
     <select id="list-switch">
-      <% lists.forEach((l) => { %><option value="<%= l.id %>" <%= l.id === list.id ? 'selected' : '' %>><%= l.name || '(untitled)' %></option><% }) %>
+      <% lists.forEach((l) => { %><option value="<%= l.id %>" data-name="<%= l.name %>" <%= l.id === list.id ? 'selected' : '' %>><%= l.name || '(untitled)' %></option><% }) %>
     </select>
   </label>
   <span class="grow"></span>
@@ -89,11 +89,6 @@
   <label>Allocated to <select name="alloc"><%- opts(distinct.alloc, f.alloc, '<anyone>') %></select></label>
   <a class="btn" href="/lists/<%= list.id %>">Reset</a>
 </form>
-
-<div class="projectbar">
-  <label for="list-name">Project</label>
-  <input id="list-name" type="text" value="<%= list.name %>" placeholder="Type a descriptive name for your tasklist" maxlength="200">
-</div>
 
 <main class="split">
   <section class="tasks" aria-label="Tasks">

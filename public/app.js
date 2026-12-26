@@ -344,16 +344,16 @@
   });
 
   const renameList = guard(async () => {
-    // The current list name is already rendered in the page. There is no
-    // GET /api/lists/:id endpoint, so avoid making a request that returns 404.
-    const listName = $('#list-name').value || '';
+    const opt = $(`#list-switch option[value="${listId}"]`);
+    const listName = opt?.dataset.name || '';
     const newName = prompt('Rename list to:', listName);
     if (newName === null) return;
     const l = await api('PATCH', `/api/lists/${listId}`, { name: newName });
     document.title = `${l.name} – ToDoList Web`;
-    $('#list-name').value = l.name || '';
-    const opt = $(`#list-switch option[value="${listId}"]`);
-    if (opt) opt.textContent = l.name || '(untitled)';
+    if (opt) {
+      opt.dataset.name = l.name || '';
+      opt.textContent = l.name || '(untitled)';
+    }
   });
 
   const actions = {
@@ -373,13 +373,6 @@
     e.target.closest('a')?.closest('details')?.removeAttribute('open');
   });
 
-  /* ---------- project / list header ---------- */
-  $('#list-name').addEventListener('change', guard(async (e) => {
-    const l = await api('PATCH', `/api/lists/${listId}`, { name: e.target.value });
-    document.title = `${l.name} – ToDoList Web`;
-    const opt = $(`#list-switch option[value="${listId}"]`);
-    if (opt) opt.textContent = l.name || '(untitled)';
-  }));
   $('#list-switch').addEventListener('change', (e) => { location.href = `/lists/${e.target.value}`; });
   $('#filters').addEventListener('change', () => $('#filters').submit());
   $('#download-backup').addEventListener('click', async (e) => {
