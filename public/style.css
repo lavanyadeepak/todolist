@@ -46,9 +46,6 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .filters label { display: flex; flex-direction: column; font-size: 12px; gap: 2px; }
 .filters input, .filters select { min-width: 120px; }
 
-.projectbar { display: flex; gap: 10px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--line); }
-.projectbar input { flex: 1; font-size: 14px; font-weight: 600; }
-
 .split { position: relative; flex: 1; display: flex; min-height: 0; }
 .tasks { flex: 1 1 auto; overflow: auto; min-width: 0; }
 .panel { flex: 0 0 340px; overflow: auto; border-left: 1px solid var(--line); padding: 8px; background: var(--bar2); }

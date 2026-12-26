@@ -110,6 +110,7 @@ test('home redirects to a list and renders', async () => {
   assert.match(page.text, /Backup to Google Drive/);
   assert.match(page.text, /Sign out/);
   assert.match(page.text, /id="list-switch"/);
+  assert.doesNotMatch(page.text, /id="list-name"|class="projectbar"/);
   assert.match(page.text, /id="notifications-button"/);
   assert.match(page.text, /name="show"/);
   assert.match(page.text, /name="q"/);
