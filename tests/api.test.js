@@ -9,10 +9,12 @@ const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const Database = require('better-sqlite3');
 const bcrypt = require('bcryptjs');
 const http = require('node:http');
 const app = require('../app');
 const db = require('../db');
+const { createBackup } = require('../backup');
 
 let base, server, session;
 test.before(async () => {
@@ -108,6 +110,8 @@ test('home redirects to a list and renders', async () => {
   assert.match(page.text, /export\.json/);
   assert.match(page.text, /Download Database/);
   assert.match(page.text, /Backup to Google Drive/);
+  assert.match(page.text, /id="restore-drive-backup"/);
+  assert.match(page.text, /id="drive-restore-dialog"/);
   assert.match(page.text, /Sign out/);
   assert.match(page.text, /id="list-switch"/);
   assert.doesNotMatch(page.text, /id="list-name"|class="projectbar"/);
@@ -383,5 +387,66 @@ test('uploads Drive backups to appDataFolder and updates matching backups', asyn
   } finally {
     global.fetch = originalFetch;
     await fs.rm(backupPath, { force: true });
+  }
+});
+
+test('lists Drive backup versions and restores the selected version', async () => {
+  const list = await call('POST', '/api/lists', { name: 'Restore test list' });
+  const task = await call('POST', '/api/tasks', { list_id: list.json.id, title: 'Current title' });
+  const snapshotPath = path.join(os.tmpdir(), `todolist-restore-${process.pid}.db`);
+  await db.backup(snapshotPath);
+  const snapshotDb = new Database(snapshotPath);
+  snapshotDb.prepare('UPDATE tasks SET title = ? WHERE id = ?').run('Archived title', task.json.id);
+  const archive = await createBackup(snapshotDb);
+  snapshotDb.close();
+  await fs.rm(snapshotPath, { force: true });
+
+  await call('PATCH', `/api/tasks/${task.json.id}`, { title: 'Live title' });
+  const key = crypto.createHash('sha256').update(process.env.AUTH_SECRET).digest();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([cipher.update('test-refresh-token', 'utf8'), cipher.final()]);
+  const encryptedToken = Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString('base64url');
+  db.prepare(`INSERT INTO google_drive_tokens (username, refresh_token, updated_at)
+    VALUES (?, ?, datetime('now'))
+    ON CONFLICT(username) DO UPDATE SET refresh_token = excluded.refresh_token`).run('tester', encryptedToken);
+
+  const originalFetch = global.fetch;
+  const localOrigin = new URL(base).origin;
+  global.fetch = async (input, options = {}) => {
+    const url = new URL(input);
+    if (url.origin === localOrigin) return originalFetch(input, options);
+    if (url.hostname === 'oauth2.googleapis.com') {
+      return new Response(JSON.stringify({ access_token: 'test-access-token' }), { status: 200 });
+    }
+    if (url.pathname === '/drive/v3/files') {
+      assert.equal(url.searchParams.get('spaces'), 'appDataFolder');
+      return new Response(JSON.stringify({ files: [{ id: 'drive-backup-file' }] }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/revisions')) {
+      return new Response(JSON.stringify({
+        revisions: [
+          { id: 'older-version', modifiedTime: '2025-01-01T00:00:00Z', size: '100' },
+          { id: 'selected-version', modifiedTime: '2025-02-01T00:00:00Z', size: '200' },
+        ],
+      }), { status: 200 });
+    }
+    if (url.pathname.endsWith('/revisions/selected-version')) return new Response(archive, { status: 200 });
+    throw new Error(`Unexpected request: ${url}`);
+  };
+
+  try {
+    const versions = await call('GET', '/api/backup/versions');
+    assert.equal(versions.status, 200);
+    assert.deepEqual(versions.json.versions.map((version) => version.id), ['selected-version', 'older-version']);
+
+    const restored = await call('POST', '/api/backup/restore', { revisionId: 'selected-version' });
+    assert.equal(restored.status, 200);
+    assert.equal(restored.json.ok, true);
+    assert.equal(db.prepare('SELECT title FROM tasks WHERE id = ?').get(task.json.id).title, 'Archived title');
+    assert.equal(db.prepare('SELECT 1 FROM auth_users WHERE username = ?').get('tester') != null, true);
+    assert.equal(db.prepare('SELECT 1 FROM google_drive_tokens WHERE username = ?').get('tester') != null, true);
+  } finally {
+    global.fetch = originalFetch;
   }
 });

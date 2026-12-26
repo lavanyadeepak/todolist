@@ -54,6 +54,7 @@
     <div class="menu-items">
       <a href="/lists/<%= list.id %>/export.json" title="Download as JSON">JSON</a>
       <a id="download-backup" href="/download/backup.zip">Download Database</a>
+      <button id="restore-drive-backup" type="button">Restore from Google Drive</button>
     </div>
   </details>
   <a class="btn menu-action menu-link" id="drive-backup" href="/backup/google-drive">Backup to Google Drive</a>
@@ -194,6 +195,19 @@
   <div class="notification-actions">
     <button id="notifications-email" type="button">✉ Email this summary</button>
     <span id="notifications-email-status" class="meta" role="status"></span>
+  </div>
+</dialog>
+<dialog id="drive-restore-dialog" aria-labelledby="drive-restore-title">
+  <form method="dialog" class="notification-header">
+    <h2 id="drive-restore-title">Restore Google Drive backup</h2>
+    <button type="submit" aria-label="Close restore dialog">×</button>
+  </form>
+  <p id="drive-restore-status" class="restore-status" role="status" aria-live="polite"></p>
+  <label class="restore-version-label" for="drive-restore-version">Backup version</label>
+  <select id="drive-restore-version" class="restore-version" disabled></select>
+  <p class="restore-warning">Restoring replaces all task lists and tasks with the selected version. Your account and Google Drive settings are kept.</p>
+  <div class="notification-actions">
+    <button id="drive-restore-submit" type="button" disabled>Restore selected version</button>
   </div>
 </dialog>
 <dialog id="task-notes-dialog" aria-labelledby="task-notes-title">
