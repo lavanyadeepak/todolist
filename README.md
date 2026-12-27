@@ -43,7 +43,7 @@ random `AUTH_SECRET`, then restart the app. The **Backup to Google Drive** menu 
 in once and uploads a ZIP backup to the user's Drive. Refresh tokens are stored
 per signed-in user in SQLite in encrypted form; changing or removing `AUTH_SECRET` makes stored
 tokens unusable and requires connecting Drive again.
-Use **Restore from Google Drive** in the Export menu to choose a saved version. Restoring replaces
+Use **Restore from Google Drive** in the Data menu to choose a saved version. Restoring replaces
 all task lists and tasks; the signed-in account and Drive connection are preserved.
 
 If Google reports `redirect_uri_mismatch`, register the exact URI shown in the error details.

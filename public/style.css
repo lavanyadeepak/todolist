@@ -34,6 +34,7 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .menu-items { position: absolute; z-index: 6; left: 0; top: calc(100% + 4px); display: grid; min-width: 190px; padding: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 3px 10px #0002; }
 .menu-items button, .menu-items a { display: block; width: 100%; padding: 7px 9px; border: 0; border-radius: 3px; background: transparent; color: inherit; text-align: left; text-decoration: none; }
 .menu-items button:hover:not(:disabled), .menu-items a:hover { background: var(--bar); }
+.menu-items hr { width: 100%; margin: 3px 0; border: 0; border-top: 1px solid var(--line); }
 .menu-bar .menu-action { padding: 4px 10px; }
 .menu-bar .menu-link { white-space: nowrap; }
 .toolbar { background: var(--bar2); }
