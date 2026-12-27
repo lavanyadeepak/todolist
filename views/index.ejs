@@ -29,6 +29,7 @@
     <div class="menu-items">
       <button data-act="new" title="New task after selection (Insert)">Task</button>
       <button data-act="sub" title="New subtask (Ctrl+Insert)">Subtask</button>
+      <button data-act="delete" title="Delete task (Delete)">Delete</button>
     </div>
   </details>
   <details class="menu">
@@ -39,30 +40,26 @@
       <button data-act="deletelist" <%= lists.length < 2 ? 'disabled' : '' %>>Delete List</button>
     </div>
   </details>
-  <button class="menu-action" data-act="delete" title="Delete task (Delete)">Delete</button>
   <details class="menu">
-    <summary>Move</summary>
+    <summary>Arrange</summary>
     <div class="menu-items">
-      <button data-act="up" title="Move up (Alt+↑)">Up</button>
-      <button data-act="down" title="Move down (Alt+↓)">Down</button>
+      <button data-act="up" title="Move up (Alt+↑)">Move Up</button>
+      <button data-act="down" title="Move down (Alt+↓)">Move Down</button>
+      <button data-act="indent" title="Indent (Alt+→)">Indent</button>
+      <button data-act="outdent" title="Outdent (Alt+←)">Outdent</button>
+      <hr role="separator">
+      <button data-act="expand">Expand All</button>
+      <button data-act="collapse">Collapse All</button>
     </div>
   </details>
-  <button class="menu-action" data-act="indent" title="Indent (Alt+→)">Indent</button>
-  <button class="menu-action" data-act="outdent" title="Outdent (Alt+←)">Outdent</button>
   <details class="menu">
-    <summary>Export</summary>
+    <summary>Data</summary>
     <div class="menu-items">
-      <a href="/lists/<%= list.id %>/export.json" title="Download as JSON">JSON</a>
       <a id="download-backup" href="/download/backup.zip">Download Database</a>
+      <a href="/lists/<%= list.id %>/export.json" title="Download as JSON">Export JSON</a>
+      <hr role="separator">
+      <a id="drive-backup" href="/backup/google-drive">Backup to Google Drive</a>
       <button id="restore-drive-backup" type="button">Restore from Google Drive</button>
-    </div>
-  </details>
-  <a class="btn menu-action menu-link" id="drive-backup" href="/backup/google-drive">Backup to Google Drive</a>
-  <details class="menu">
-    <summary>View</summary>
-    <div class="menu-items">
-      <button data-act="expand">Expand all</button>
-      <button data-act="collapse">Collapse all</button>
     </div>
   </details>
   <span class="grow"></span>
